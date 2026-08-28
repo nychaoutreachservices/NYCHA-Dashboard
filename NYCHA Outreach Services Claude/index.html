@@ -1,0 +1,3405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NYCHA Outreach — Door Knock Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<style>
+/* ─── TOKENS ─── */
+:root{
+  --navy:#0f1e30;--navy2:#1a2e4a;--blue:#2563a8;--mid:#3b82c4;
+  --light:#dbeafe;--pale:#f0f6ff;--border:#bfdbfe;
+  --green:#166534;--gmid:#16a34a;--glt:#dcfce7;
+  --text:#1e293b;--muted:#64748b;--bg:#f1f5f9;--white:#fff;
+  --red:#dc2626;--rlt:#fee2e2;--orange:#c2410c;--olt:#fff7ed;
+  --yellow:#ca8a04;--ylt:#fefce8;
+  --sidebar:240px;--hdr:56px;
+  --rad:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:'Segoe UI',system-ui,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:18px;display:flex;flex-direction:column}
+
+/* ─── HEADER ─── */
+.hdr{height:var(--hdr);background:var(--navy);color:#fff;display:flex;align-items:center;
+     gap:12px;padding:0 20px;position:sticky;top:0;z-index:100;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.hdr-logo{width:32px;height:32px;background:linear-gradient(135deg,var(--blue),var(--mid));
+          border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+.hdr-title{font-size:17px;font-weight:700;letter-spacing:.3px}
+.hdr-sub{font-size:13px;color:#93c5fd;margin-left:4px}
+.hdr-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.hdr-week-badge{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);
+                border-radius:20px;padding:4px 12px;font-size:14px;color:#e0f2fe}
+.hdr-status{width:8px;height:8px;border-radius:50%;background:#22c55e;flex-shrink:0}
+.hdr-status.idle{background:#94a3b8}
+
+/* ─── SHELL ─── */
+.shell{display:flex;flex:1;overflow:hidden}
+
+/* ─── SIDEBAR ─── */
+.sidebar{width:var(--sidebar);background:var(--navy2);color:#fff;display:flex;flex-direction:column;
+         overflow-y:auto;flex-shrink:0}
+.sb-section{padding:10px 0 4px;border-bottom:1px solid rgba(255,255,255,.07)}
+.sb-section:last-child{border-bottom:none}
+.sb-label{font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;
+          color:#4b7db5;padding:0 16px 6px}
+.sb-item{display:flex;align-items:center;gap:10px;padding:9px 16px;cursor:pointer;
+         font-size:15px;color:#cbd5e1;transition:all .15s;border-left:3px solid transparent}
+.sb-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.sb-item.active{background:rgba(37,99,168,.25);color:#fff;border-left-color:var(--mid)}
+.sb-item-icon{font-size:18px;width:20px;text-align:center;flex-shrink:0}
+.sb-item-badge{margin-left:auto;background:var(--blue);color:#fff;font-size:12px;font-weight:700;
+               padding:2px 7px;border-radius:99px;min-width:20px;text-align:center}
+.sb-item-badge.green{background:#15803d}
+.sb-item-badge.orange{background:#b45309}
+
+.sb-progress{margin:12px 14px;background:rgba(255,255,255,.1);border-radius:8px;padding:12px}
+.sb-prog-title{font-size:13px;font-weight:700;color:#93c5fd;margin-bottom:8px}
+.sb-prog-bar{height:5px;background:rgba(255,255,255,.15);border-radius:99px;overflow:hidden;margin-bottom:4px}
+.sb-prog-fill{height:100%;background:linear-gradient(90deg,#2563a8,#3b82c4);border-radius:99px;transition:width .5s}
+.sb-prog-nums{display:flex;justify-content:space-between;font-size:12px;color:#93c5fd}
+
+/* ─── MAIN CONTENT ─── */
+.content{flex:1;overflow-y:auto;padding:24px}
+
+/* ─── PANELS ─── */
+.panel{display:none}
+.panel.active{display:block}
+
+/* ─── PAGE TITLE ─── */
+.page-title{font-size:22px;font-weight:700;color:var(--navy2);margin-bottom:4px}
+.page-sub{font-size:15px;color:var(--muted);margin-bottom:20px}
+
+/* ─── CARDS ─── */
+.card{background:var(--white);border:1px solid #e2e8f0;border-radius:var(--rad);padding:20px;margin-bottom:16px}
+.card-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:14px}
+.card-title{font-size:16px;font-weight:700;color:var(--navy2)}
+.card-sub{font-size:14px;color:var(--muted);margin-top:2px}
+.card-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;
+            letter-spacing:1.4px;text-transform:uppercase;color:var(--blue);
+            background:var(--pale);padding:3px 8px;border-radius:4px;margin-bottom:8px}
+
+/* ─── METRIC TILES ─── */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.tile{background:var(--white);border:1px solid #e2e8f0;border-radius:var(--rad);padding:16px 18px;
+      position:relative;overflow:hidden}
+.tile::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:var(--blue)}
+.tile.green::before{background:var(--gmid)}
+.tile.orange::before{background:var(--orange)}
+.tile.purple::before{background:#7c3aed}
+.tile-val{font-size:28px;font-weight:800;color:var(--navy2);line-height:1;margin-bottom:4px}
+.tile-lbl{font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.8px}
+.tile-delta{font-size:13px;margin-top:6px;font-weight:600}
+.tile-delta.up{color:var(--gmid)}
+.tile-delta.down{color:var(--red)}
+.tile-delta.neutral{color:var(--muted)}
+.tile-icon{position:absolute;right:14px;top:14px;font-size:24px;opacity:.25}
+
+/* ─── STEP BADGE ─── */
+.step-badge{width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff;
+            display:inline-flex;align-items:center;justify-content:center;font-size:13px;
+            font-weight:700;flex-shrink:0}
+.step-badge.done{background:var(--gmid)}
+.step-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.step-line{font-size:16px;font-weight:700;color:var(--navy2)}
+.step-hint{font-size:14px;color:var(--muted)}
+
+/* ─── GROUPS ─── */
+.grp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-bottom:16px}
+.grp-card{border:2px solid var(--border);border-radius:8px;overflow:hidden;transition:border-color .15s}
+.grp-card:focus-within{border-color:var(--blue)}
+.grp-head{padding:10px 14px;display:flex;align-items:baseline;gap:8px}
+.grp-head.gA{background:#1e3a5f}
+.grp-head.gB{background:#14532d}
+.grp-head.gC{background:#3b1f6a}
+.grp-id{font-size:16px;font-weight:700;color:#fff}
+.grp-cap{font-size:13px;color:rgba(255,255,255,.65)}
+.grp-ta{width:100%;padding:10px 14px;border:none;outline:none;font-family:inherit;font-size:15px;
+        resize:vertical;min-height:110px;line-height:1.8;background:var(--pale);color:var(--text)}
+.grp-ta:focus{background:#fff}
+.grp-hint{font-size:13px;color:var(--muted);padding:5px 14px 8px;background:var(--pale);border-top:1px solid var(--border)}
+
+/* ─── DATE ROW ─── */
+.date-row{display:flex;align-items:center;gap:14px;padding:14px 0 0;border-top:1px solid #e2e8f0;margin-top:4px}
+.date-row label{font-size:15px;font-weight:600;color:var(--navy2);white-space:nowrap}
+.date-row input[type=date]{padding:8px 12px;border:1.5px solid var(--border);border-radius:6px;
+  font-size:15px;color:var(--text);outline:none;font-family:inherit;background:#fff}
+.date-row input[type=date]:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,99,168,.1)}
+.date-hint{font-size:13px;color:var(--muted)}
+
+/* ─── DROP ZONE ─── */
+.dropzone{border:2px dashed var(--border);border-radius:8px;padding:28px 20px;text-align:center;
+  cursor:pointer;transition:all .2s;background:var(--pale)}
+.dropzone:hover,.dropzone.over{border-color:var(--blue);background:var(--light)}
+.dz-icon{font-size:40px;margin-bottom:8px;line-height:1}
+.dz-text{font-size:16px;font-weight:600;color:var(--navy2);margin-bottom:3px}
+.dz-hint{font-size:14px;color:var(--muted)}
+.fstatus{margin-top:10px;padding:10px 14px;border-radius:7px;font-size:15px;display:none;line-height:1.55;white-space:pre-line}
+.fstatus.ok{background:var(--glt);color:var(--green);display:block;border:1px solid #bbf7d0}
+.fstatus.warn{background:var(--olt);color:var(--orange);display:block;border:1px solid #fed7aa}
+.fstatus.err{background:var(--rlt);color:var(--red);display:block;border:1px solid #fecaca}
+
+/* ─── BUTTONS ─── */
+.btn{display:inline-flex;align-items:center;gap:8px;padding:10px 20px;border-radius:7px;
+     border:none;font-size:16px;font-weight:600;cursor:pointer;transition:all .15s;line-height:1}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 2px 6px rgba(37,99,168,.3)}
+.btn-primary:hover:not(:disabled){background:var(--navy2);box-shadow:0 4px 10px rgba(37,99,168,.4)}
+.btn-ghost{background:transparent;color:var(--blue);border:1.5px solid var(--border)}
+.btn-ghost:hover:not(:disabled){background:var(--pale)}
+.btn-danger{background:var(--rlt);color:var(--red);border:1.5px solid #fecaca}
+.btn-danger:hover:not(:disabled){background:#fecaca}
+.btn-sm{padding:7px 14px;font-size:14px}
+
+/* ─── PROGRESS BAR ─── */
+.prog-wrap{margin-top:14px;display:none}
+.prog-track{height:8px;background:var(--light);border-radius:99px;overflow:hidden}
+.prog-fill{height:100%;background:linear-gradient(90deg,var(--blue),var(--mid));
+           border-radius:99px;transition:width .35s;width:0%}
+.prog-lbl{font-size:14px;color:var(--muted);margin-top:6px;font-style:italic}
+
+/* ─── TWO-COL ─── */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+
+/* ─── DOWNLOAD SECTION ─── */
+.dl-tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px}
+.dl-day-btn{background:var(--pale);border:1.5px solid var(--border);border-radius:8px;
+            padding:12px 8px;text-align:center;cursor:pointer;transition:all .15s;font-family:inherit}
+.dl-day-btn:hover{background:var(--blue);border-color:var(--blue);color:#fff}
+.dl-day-btn:hover .dl-day-date{color:rgba(255,255,255,.8)}
+.dl-day-name{font-size:15px;font-weight:700;color:var(--navy2);display:block;margin-bottom:3px}
+.dl-day-date{font-size:13px;color:var(--muted);display:block;margin-bottom:6px}
+.dl-day-count{font-size:20px;font-weight:800;color:var(--blue);display:block;line-height:1}
+.dl-day-btn:hover .dl-day-count{color:#fff}
+.dl-day-sub{font-size:12px;color:var(--muted);display:block;margin-top:2px}
+.dl-day-btn:hover .dl-day-sub{color:rgba(255,255,255,.7)}
+
+.dl-master-btn{display:flex;align-items:center;gap:14px;background:var(--navy2);color:#fff;
+               border:none;border-radius:8px;padding:14px 20px;cursor:pointer;transition:all .15s;
+               font-family:inherit;width:100%;text-align:left}
+.dl-master-btn:hover{background:#0a1520}
+.dl-master-icon{font-size:26px;flex-shrink:0}
+.dl-master-title{font-size:16px;font-weight:700;margin-bottom:2px}
+.dl-master-sub{font-size:13px;color:#93c5fd}
+
+/* ─── GEO TABLE ─── */
+.geo-table-wrap{overflow-x:auto;margin-top:8px}
+.geo-table{width:100%;border-collapse:collapse;font-size:14px}
+.geo-table th{background:var(--navy2);color:#fff;padding:9px 12px;text-align:left;font-weight:600;white-space:nowrap}
+.geo-table th:not(:first-child){text-align:center}
+.geo-table td{padding:7px 12px;border-bottom:1px solid #e2e8f0;white-space:nowrap}
+.geo-table td:not(:first-child){text-align:center}
+.geo-table tr:nth-child(even) td{background:var(--pale)}
+.geo-table tr:hover td{background:var(--light)}
+.gbadge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13px;font-weight:700}
+.gA{background:#dbeafe;color:#1e40af}
+.gB{background:#dcfce7;color:#166534}
+.gC{background:#ede9fe;color:#5b21b6}
+
+/* ─── HISTORY TABLE ─── */
+.hist-table{width:100%;border-collapse:collapse;font-size:15px}
+.hist-table th{background:var(--pale);color:var(--navy2);padding:10px 14px;text-align:left;
+               font-weight:700;border-bottom:2px solid var(--border)}
+.hist-table td{padding:10px 14px;border-bottom:1px solid #e2e8f0}
+.hist-table tr:hover td{background:var(--pale)}
+.hist-tag{display:inline-flex;align-items:center;gap:4px;background:var(--light);color:var(--blue);
+          font-size:13px;font-weight:600;padding:2px 8px;border-radius:99px}
+
+/* ─── EMPTY STATE ─── */
+.empty{text-align:center;padding:48px 20px;color:var(--muted)}
+.empty-icon{font-size:52px;margin-bottom:12px;display:block;opacity:.4}
+.empty-title{font-size:18px;font-weight:700;color:var(--navy2);margin-bottom:6px}
+.empty-desc{font-size:15px;line-height:1.6}
+
+/* ─── DIVIDER ─── */
+.divider{height:1px;background:#e2e8f0;margin:20px 0}
+
+/* ─── ALERT BANNER ─── */
+.alert{border-radius:8px;padding:12px 16px;font-size:15px;margin-bottom:16px;display:flex;gap:10px;align-items:flex-start;line-height:1.5}
+.alert.info{background:var(--pale);border:1px solid var(--border);color:var(--blue)}
+.alert.success{background:var(--glt);border:1px solid #bbf7d0;color:var(--green)}
+.alert.warn{background:var(--olt);border:1px solid #fed7aa;color:var(--orange)}
+
+/* ─── CONFIRM MODAL ─── */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;display:none;align-items:center;justify-content:center}
+.overlay.open{display:flex}
+.modal{background:#fff;border-radius:12px;padding:28px;max-width:420px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal-title{font-size:19px;font-weight:700;color:var(--navy2);margin-bottom:8px}
+.modal-body{font-size:15px;color:var(--muted);margin-bottom:22px;line-height:1.6}
+.modal-actions{display:flex;gap:10px;justify-content:flex-end}
+
+/* ─── MINI STAT GRID ─── */
+.mini-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+.mini-stat{background:var(--pale);border:1px solid var(--border);border-radius:8px;padding:12px;text-align:center}
+.mini-stat-v{font-size:22px;font-weight:800;color:var(--navy2)}
+.mini-stat-l{font-size:13px;color:var(--muted);margin-top:3px}
+
+/* ─── SCROLLBAR ─── */
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#c1cdd7;border-radius:99px}
+
+/* ─── SYNC BADGE ─── */
+.sync-badge{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;
+            padding:3px 10px;border-radius:20px;border:1px solid rgba(255,255,255,.2);color:#e0f2fe;
+            background:rgba(255,255,255,.08);white-space:nowrap}
+.sync-badge.ok{border-color:rgba(34,197,94,.4);color:#86efac;background:rgba(34,197,94,.1)}
+.sync-badge.syncing{border-color:rgba(251,191,36,.4);color:#fde68a;background:rgba(251,191,36,.1)}
+.sync-badge.error{border-color:rgba(239,68,68,.4);color:#fca5a5;background:rgba(239,68,68,.1)}
+.sync-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+
+/* ─── LOADING OVERLAY ─── */
+.load-overlay{position:fixed;inset:0;background:var(--navy);z-index:9999;display:flex;
+              flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#fff;
+              transition:opacity .4s}
+.load-overlay.hidden{opacity:0;pointer-events:none}
+.load-spinner{width:36px;height:36px;border:3px solid rgba(255,255,255,.2);border-top-color:#60a5fa;
+              border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.load-msg{font-size:16px;color:#93c5fd}
+
+/* ─── FIREBASE SETUP ─── */
+.fb-steps{list-style:none;counter-reset:step;display:flex;flex-direction:column;gap:12px;margin:14px 0}
+.fb-steps li{display:flex;gap:10px;align-items:flex-start;font-size:15px;color:var(--text);line-height:1.5}
+.fb-steps li::before{counter-increment:step;content:counter(step);min-width:22px;height:22px;
+  border-radius:50%;background:var(--blue);color:#fff;font-size:13px;font-weight:700;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+.fb-code{font-family:monospace;background:var(--pale);border:1px solid var(--border);border-radius:5px;
+         padding:8px 12px;font-size:14px;margin-top:6px;white-space:pre;overflow-x:auto}
+.fb-connected{background:var(--glt);border:1px solid #bbf7d0;border-radius:8px;padding:12px 16px;
+              display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600;color:var(--green)}
+
+@media(max-width:900px){
+  .tiles{grid-template-columns:1fr 1fr}
+  .grp-grid{grid-template-columns:1fr}
+  .two-col{grid-template-columns:1fr}
+  .dl-tiles{grid-template-columns:repeat(3,1fr)}
+  .sidebar{display:none}
+}
+@media(max-width:600px){
+  .tiles{grid-template-columns:1fr}
+  .dl-tiles{grid-template-columns:1fr 1fr}
+}
+</style><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<style>
+/* ─── TOKENS ─── */
+:root{
+  --navy:#0f1e30;--navy2:#1a2e4a;--blue:#2563a8;--mid:#3b82c4;
+  --light:#dbeafe;--pale:#f0f6ff;--border:#bfdbfe;
+  --green:#166534;--gmid:#16a34a;--glt:#dcfce7;
+  --text:#1e293b;--muted:#64748b;--bg:#f1f5f9;--white:#fff;
+  --red:#dc2626;--rlt:#fee2e2;--orange:#c2410c;--olt:#fff7ed;
+  --yellow:#ca8a04;--ylt:#fefce8;
+  --sidebar:240px;--hdr:56px;
+  --rad:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:'Segoe UI',system-ui,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:18px;display:flex;flex-direction:column}
+
+/* ─── HEADER ─── */
+.hdr{height:var(--hdr);background:var(--navy);color:#fff;display:flex;align-items:center;
+     gap:12px;padding:0 20px;position:sticky;top:0;z-index:100;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.hdr-logo{width:32px;height:32px;background:linear-gradient(135deg,var(--blue),var(--mid));
+          border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+.hdr-title{font-size:17px;font-weight:700;letter-spacing:.3px}
+.hdr-sub{font-size:13px;color:#93c5fd;margin-left:4px}
+.hdr-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.hdr-week-badge{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);
+                border-radius:20px;padding:4px 12px;font-size:14px;color:#e0f2fe}
+.hdr-status{width:8px;height:8px;border-radius:50%;background:#22c55e;flex-shrink:0}
+.hdr-status.idle{background:#94a3b8}
+
+/* ─── SHELL ─── */
+.shell{display:flex;flex:1;overflow:hidden}
+
+/* ─── SIDEBAR ─── */
+.sidebar{width:var(--sidebar);background:var(--navy2);color:#fff;display:flex;flex-direction:column;
+         overflow-y:auto;flex-shrink:0}
+.sb-section{padding:10px 0 4px;border-bottom:1px solid rgba(255,255,255,.07)}
+.sb-section:last-child{border-bottom:none}
+.sb-label{font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;
+          color:#4b7db5;padding:0 16px 6px}
+.sb-item{display:flex;align-items:center;gap:10px;padding:9px 16px;cursor:pointer;
+         font-size:15px;color:#cbd5e1;transition:all .15s;border-left:3px solid transparent}
+.sb-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.sb-item.active{background:rgba(37,99,168,.25);color:#fff;border-left-color:var(--mid)}
+.sb-item-icon{font-size:18px;width:20px;text-align:center;flex-shrink:0}
+.sb-item-badge{margin-left:auto;background:var(--blue);color:#fff;font-size:12px;font-weight:700;
+               padding:2px 7px;border-radius:99px;min-width:20px;text-align:center}
+.sb-item-badge.green{background:#15803d}
+.sb-item-badge.orange{background:#b45309}
+
+.sb-progress{margin:12px 14px;background:rgba(255,255,255,.1);border-radius:8px;padding:12px}
+.sb-prog-title{font-size:13px;font-weight:700;color:#93c5fd;margin-bottom:8px}
+.sb-prog-bar{height:5px;background:rgba(255,255,255,.15);border-radius:99px;overflow:hidden;margin-bottom:4px}
+.sb-prog-fill{height:100%;background:linear-gradient(90deg,#2563a8,#3b82c4);border-radius:99px;transition:width .5s}
+.sb-prog-nums{display:flex;justify-content:space-between;font-size:12px;color:#93c5fd}
+
+/* ─── MAIN CONTENT ─── */
+.content{flex:1;overflow-y:auto;padding:24px}
+
+/* ─── PANELS ─── */
+.panel{display:none}
+.panel.active{display:block}
+
+/* ─── PAGE TITLE ─── */
+.page-title{font-size:22px;font-weight:700;color:var(--navy2);margin-bottom:4px}
+.page-sub{font-size:15px;color:var(--muted);margin-bottom:20px}
+
+/* ─── CARDS ─── */
+.card{background:var(--white);border:1px solid #e2e8f0;border-radius:var(--rad);padding:20px;margin-bottom:16px}
+.card-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:14px}
+.card-title{font-size:16px;font-weight:700;color:var(--navy2)}
+.card-sub{font-size:14px;color:var(--muted);margin-top:2px}
+.card-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;
+            letter-spacing:1.4px;text-transform:uppercase;color:var(--blue);
+            background:var(--pale);padding:3px 8px;border-radius:4px;margin-bottom:8px}
+
+/* ─── METRIC TILES ─── */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.tile{background:var(--white);border:1px solid #e2e8f0;border-radius:var(--rad);padding:16px 18px;
+      position:relative;overflow:hidden}
+.tile::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:var(--blue)}
+.tile.green::before{background:var(--gmid)}
+.tile.orange::before{background:var(--orange)}
+.tile.purple::before{background:#7c3aed}
+.tile-val{font-size:28px;font-weight:800;color:var(--navy2);line-height:1;margin-bottom:4px}
+.tile-lbl{font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.8px}
+.tile-delta{font-size:13px;margin-top:6px;font-weight:600}
+.tile-delta.up{color:var(--gmid)}
+.tile-delta.down{color:var(--red)}
+.tile-delta.neutral{color:var(--muted)}
+.tile-icon{position:absolute;right:14px;top:14px;font-size:24px;opacity:.25}
+
+/* ─── STEP BADGE ─── */
+.step-badge{width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff;
+            display:inline-flex;align-items:center;justify-content:center;font-size:13px;
+            font-weight:700;flex-shrink:0}
+.step-badge.done{background:var(--gmid)}
+.step-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.step-line{font-size:16px;font-weight:700;color:var(--navy2)}
+.step-hint{font-size:14px;color:var(--muted)}
+
+/* ─── GROUPS ─── */
+.grp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-bottom:16px}
+.grp-card{border:2px solid var(--border);border-radius:8px;overflow:hidden;transition:border-color .15s}
+.grp-card:focus-within{border-color:var(--blue)}
+.grp-head{padding:10px 14px;display:flex;align-items:baseline;gap:8px}
+.grp-head.gA{background:#1e3a5f}
+.grp-head.gB{background:#14532d}
+.grp-head.gC{background:#3b1f6a}
+.grp-id{font-size:16px;font-weight:700;color:#fff}
+.grp-cap{font-size:13px;color:rgba(255,255,255,.65)}
+.grp-ta{width:100%;padding:10px 14px;border:none;outline:none;font-family:inherit;font-size:15px;
+        resize:vertical;min-height:110px;line-height:1.8;background:var(--pale);color:var(--text)}
+.grp-ta:focus{background:#fff}
+.grp-hint{font-size:13px;color:var(--muted);padding:5px 14px 8px;background:var(--pale);border-top:1px solid var(--border)}
+
+/* ─── DATE ROW ─── */
+.date-row{display:flex;align-items:center;gap:14px;padding:14px 0 0;border-top:1px solid #e2e8f0;margin-top:4px}
+.date-row label{font-size:15px;font-weight:600;color:var(--navy2);white-space:nowrap}
+.date-row input[type=date]{padding:8px 12px;border:1.5px solid var(--border);border-radius:6px;
+  font-size:15px;color:var(--text);outline:none;font-family:inherit;background:#fff}
+.date-row input[type=date]:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,99,168,.1)}
+.date-hint{font-size:13px;color:var(--muted)}
+
+/* ─── DROP ZONE ─── */
+.dropzone{border:2px dashed var(--border);border-radius:8px;padding:28px 20px;text-align:center;
+  cursor:pointer;transition:all .2s;background:var(--pale)}
+.dropzone:hover,.dropzone.over{border-color:var(--blue);background:var(--light)}
+.dz-icon{font-size:40px;margin-bottom:8px;line-height:1}
+.dz-text{font-size:16px;font-weight:600;color:var(--navy2);margin-bottom:3px}
+.dz-hint{font-size:14px;color:var(--muted)}
+.fstatus{margin-top:10px;padding:10px 14px;border-radius:7px;font-size:15px;display:none;line-height:1.55;white-space:pre-line}
+.fstatus.ok{background:var(--glt);color:var(--green);display:block;border:1px solid #bbf7d0}
+.fstatus.warn{background:var(--olt);color:var(--orange);display:block;border:1px solid #fed7aa}
+.fstatus.err{background:var(--rlt);color:var(--red);display:block;border:1px solid #fecaca}
+
+/* ─── BUTTONS ─── */
+.btn{display:inline-flex;align-items:center;gap:8px;padding:10px 20px;border-radius:7px;
+     border:none;font-size:16px;font-weight:600;cursor:pointer;transition:all .15s;line-height:1}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 2px 6px rgba(37,99,168,.3)}
+.btn-primary:hover:not(:disabled){background:var(--navy2);box-shadow:0 4px 10px rgba(37,99,168,.4)}
+.btn-ghost{background:transparent;color:var(--blue);border:1.5px solid var(--border)}
+.btn-ghost:hover:not(:disabled){background:var(--pale)}
+.btn-danger{background:var(--rlt);color:var(--red);border:1.5px solid #fecaca}
+.btn-danger:hover:not(:disabled){background:#fecaca}
+.btn-sm{padding:7px 14px;font-size:14px}
+
+/* ─── PROGRESS BAR ─── */
+.prog-wrap{margin-top:14px;display:none}
+.prog-track{height:8px;background:var(--light);border-radius:99px;overflow:hidden}
+.prog-fill{height:100%;background:linear-gradient(90deg,var(--blue),var(--mid));
+           border-radius:99px;transition:width .35s;width:0%}
+.prog-lbl{font-size:14px;color:var(--muted);margin-top:6px;font-style:italic}
+
+/* ─── TWO-COL ─── */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+
+/* ─── DOWNLOAD SECTION ─── */
+.dl-tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px}
+.dl-day-btn{background:var(--pale);border:1.5px solid var(--border);border-radius:8px;
+            padding:12px 8px;text-align:center;cursor:pointer;transition:all .15s;font-family:inherit}
+.dl-day-btn:hover{background:var(--blue);border-color:var(--blue);color:#fff}
+.dl-day-btn:hover .dl-day-date{color:rgba(255,255,255,.8)}
+.dl-day-name{font-size:15px;font-weight:700;color:var(--navy2);display:block;margin-bottom:3px}
+.dl-day-date{font-size:13px;color:var(--muted);display:block;margin-bottom:6px}
+.dl-day-count{font-size:20px;font-weight:800;color:var(--blue);display:block;line-height:1}
+.dl-day-btn:hover .dl-day-count{color:#fff}
+.dl-day-sub{font-size:12px;color:var(--muted);display:block;margin-top:2px}
+.dl-day-btn:hover .dl-day-sub{color:rgba(255,255,255,.7)}
+
+.dl-master-btn{display:flex;align-items:center;gap:14px;background:var(--navy2);color:#fff;
+               border:none;border-radius:8px;padding:14px 20px;cursor:pointer;transition:all .15s;
+               font-family:inherit;width:100%;text-align:left}
+.dl-master-btn:hover{background:#0a1520}
+.dl-master-icon{font-size:26px;flex-shrink:0}
+.dl-master-title{font-size:16px;font-weight:700;margin-bottom:2px}
+.dl-master-sub{font-size:13px;color:#93c5fd}
+
+/* ─── GEO TABLE ─── */
+.geo-table-wrap{overflow-x:auto;margin-top:8px}
+.geo-table{width:100%;border-collapse:collapse;font-size:14px}
+.geo-table th{background:var(--navy2);color:#fff;padding:9px 12px;text-align:left;font-weight:600;white-space:nowrap}
+.geo-table th:not(:first-child){text-align:center}
+.geo-table td{padding:7px 12px;border-bottom:1px solid #e2e8f0;white-space:nowrap}
+.geo-table td:not(:first-child){text-align:center}
+.geo-table tr:nth-child(even) td{background:var(--pale)}
+.geo-table tr:hover td{background:var(--light)}
+.gbadge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13px;font-weight:700}
+.gA{background:#dbeafe;color:#1e40af}
+.gB{background:#dcfce7;color:#166534}
+.gC{background:#ede9fe;color:#5b21b6}
+
+/* ─── HISTORY TABLE ─── */
+.hist-table{width:100%;border-collapse:collapse;font-size:15px}
+.hist-table th{background:var(--pale);color:var(--navy2);padding:10px 14px;text-align:left;
+               font-weight:700;border-bottom:2px solid var(--border)}
+.hist-table td{padding:10px 14px;border-bottom:1px solid #e2e8f0}
+.hist-table tr:hover td{background:var(--pale)}
+.hist-tag{display:inline-flex;align-items:center;gap:4px;background:var(--light);color:var(--blue);
+          font-size:13px;font-weight:600;padding:2px 8px;border-radius:99px}
+
+/* ─── EMPTY STATE ─── */
+.empty{text-align:center;padding:48px 20px;color:var(--muted)}
+.empty-icon{font-size:52px;margin-bottom:12px;display:block;opacity:.4}
+.empty-title{font-size:18px;font-weight:700;color:var(--navy2);margin-bottom:6px}
+.empty-desc{font-size:15px;line-height:1.6}
+
+/* ─── DIVIDER ─── */
+.divider{height:1px;background:#e2e8f0;margin:20px 0}
+
+/* ─── ALERT BANNER ─── */
+.alert{border-radius:8px;padding:12px 16px;font-size:15px;margin-bottom:16px;display:flex;gap:10px;align-items:flex-start;line-height:1.5}
+.alert.info{background:var(--pale);border:1px solid var(--border);color:var(--blue)}
+.alert.success{background:var(--glt);border:1px solid #bbf7d0;color:var(--green)}
+.alert.warn{background:var(--olt);border:1px solid #fed7aa;color:var(--orange)}
+
+/* ─── CONFIRM MODAL ─── */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;display:none;align-items:center;justify-content:center}
+.overlay.open{display:flex}
+.modal{background:#fff;border-radius:12px;padding:28px;max-width:420px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal-title{font-size:19px;font-weight:700;color:var(--navy2);margin-bottom:8px}
+.modal-body{font-size:15px;color:var(--muted);margin-bottom:22px;line-height:1.6}
+.modal-actions{display:flex;gap:10px;justify-content:flex-end}
+
+/* ─── MINI STAT GRID ─── */
+.mini-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+.mini-stat{background:var(--pale);border:1px solid var(--border);border-radius:8px;padding:12px;text-align:center}
+.mini-stat-v{font-size:22px;font-weight:800;color:var(--navy2)}
+.mini-stat-l{font-size:13px;color:var(--muted);margin-top:3px}
+
+/* ─── SCROLLBAR ─── */
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#c1cdd7;border-radius:99px}
+
+/* ─── SYNC BADGE ─── */
+.sync-badge{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;
+            padding:3px 10px;border-radius:20px;border:1px solid rgba(255,255,255,.2);color:#e0f2fe;
+            background:rgba(255,255,255,.08);white-space:nowrap}
+.sync-badge.ok{border-color:rgba(34,197,94,.4);color:#86efac;background:rgba(34,197,94,.1)}
+.sync-badge.syncing{border-color:rgba(251,191,36,.4);color:#fde68a;background:rgba(251,191,36,.1)}
+.sync-badge.error{border-color:rgba(239,68,68,.4);color:#fca5a5;background:rgba(239,68,68,.1)}
+.sync-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+
+/* ─── LOADING OVERLAY ─── */
+.load-overlay{position:fixed;inset:0;background:var(--navy);z-index:9999;display:flex;
+              flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#fff;
+              transition:opacity .4s}
+.load-overlay.hidden{opacity:0;pointer-events:none}
+.load-spinner{width:36px;height:36px;border:3px solid rgba(255,255,255,.2);border-top-color:#60a5fa;
+              border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.load-msg{font-size:16px;color:#93c5fd}
+
+/* ─── FIREBASE SETUP ─── */
+.fb-steps{list-style:none;counter-reset:step;display:flex;flex-direction:column;gap:12px;margin:14px 0}
+.fb-steps li{display:flex;gap:10px;align-items:flex-start;font-size:15px;color:var(--text);line-height:1.5}
+.fb-steps li::before{counter-increment:step;content:counter(step);min-width:22px;height:22px;
+  border-radius:50%;background:var(--blue);color:#fff;font-size:13px;font-weight:700;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+.fb-code{font-family:monospace;background:var(--pale);border:1px solid var(--border);border-radius:5px;
+         padding:8px 12px;font-size:14px;margin-top:6px;white-space:pre;overflow-x:auto}
+.fb-connected{background:var(--glt);border:1px solid #bbf7d0;border-radius:8px;padding:12px 16px;
+              display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600;color:var(--green)}
+
+@media(max-width:900px){
+  .tiles{grid-template-columns:1fr 1fr}
+  .grp-grid{grid-template-columns:1fr}
+  .two-col{grid-template-columns:1fr}
+  .dl-tiles{grid-template-columns:repeat(3,1fr)}
+  .sidebar{display:none}
+}
+@media(max-width:600px){
+  .tiles{grid-template-columns:1fr}
+  .dl-tiles{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+
+<!-- ── LOADING OVERLAY ── -->
+<div class="load-overlay" id="loadOverlay">
+  <div class="load-spinner"></div>
+  <div class="load-msg" id="loadMsg">Connecting to cloud…</div>
+</div>
+
+<!-- ── TEST MODE BANNER ── -->
+<div id="testModeBanner" style="display:none;align-items:center;justify-content:center;gap:10px;background:#7c3aed;color:#fff;padding:8px 16px;font-size:14px;font-weight:600;position:sticky;top:0;z-index:200">
+  <span>🧪 TEST MODE — changes will NOT affect real data</span>
+  <button onclick="toggleTestMode()" style="background:rgba(255,255,255,0.2);border:1.5px solid rgba(255,255,255,0.5);color:#fff;border-radius:6px;padding:3px 10px;font-size:13px;cursor:pointer">Turn Off</button>
+</div>
+<!-- ── HEADER ── -->
+<header class="hdr">
+  <div class="hdr-logo">🏠</div>
+  <div>
+    <div class="hdr-title">NYCHA Outreach Services</div>
+    <div class="hdr-sub">Door Knock Schedule Dashboard</div>
+  </div>
+  <div class="hdr-right">
+    <div class="hdr-week-badge" id="hdrWeekBadge">No weeks run yet</div>
+    <div class="sync-badge" id="syncBadge"><span class="sync-dot"></span><span id="syncLabel">Local only</span></div>
+    <div class="hdr-status idle" id="hdrStatus" title="Idle"></div>
+  </div>
+</header>
+
+<!-- ── SHELL ── -->
+<div class="shell">
+
+  <!-- ── SIDEBAR ── -->
+  <nav class="sidebar">
+    <div class="sb-section">
+      <div class="sb-label">Overview</div>
+      <div class="sb-item active" onclick="nav('dashboard')" id="nav-dashboard">
+        <span class="sb-item-icon">📊</span> Dashboard
+      </div>
+      <div class="sb-item" onclick="nav('history')" id="nav-history">
+        <span class="sb-item-icon">📅</span> Week History
+        <span class="sb-item-badge" id="histBadge">0</span>
+      </div>
+      <div class="sb-item" onclick="nav('files')" id="nav-files">
+        <span class="sb-item-icon">🗂️</span> Past Schedules
+      </div>
+      <div class="sb-item" onclick="nav('addresses')" id="nav-addresses">
+        <span class="sb-item-icon">📍</span> Mgmt Offices
+      </div>
+      <div class="sb-item" onclick="nav('attendance')" id="nav-attendance">
+        <span class="sb-item-icon">📋</span> Attendance
+        <span class="sb-item-badge orange" id="attendanceBadge" style="display:none">!</span>
+      </div>
+    </div>
+    <div class="sb-section">
+      <div class="sb-label">Generate</div>
+      <div class="sb-item" onclick="nav('generate')" id="nav-generate">
+        <span class="sb-item-icon">⚙️</span> New Week
+      </div>
+      <div class="sb-item" onclick="nav('downloads')" id="nav-downloads">
+        <span class="sb-item-icon">📥</span> Downloads
+        <span class="sb-item-badge green" id="dlBadge" style="display:none">Ready</span>
+      </div>
+    </div>
+    <div class="sb-section">
+      <div class="sb-label">Settings</div>
+      <div class="sb-item" onclick="nav('groups')" id="nav-groups">
+        <span class="sb-item-icon">👥</span> Manage Groups
+      </div>
+      <div class="sb-item" onclick="nav('settings')" id="nav-settings">
+        <span class="sb-item-icon">⚙️</span> Settings
+      </div>
+      <div class="sb-item" onclick="nav('newforms')" id="nav-newforms">
+        <span class="sb-item-icon">📝</span> NEW Google Forms
+      </div>
+    </div>
+    <div class="sb-progress" id="sbProgress" style="display:none">
+      <div class="sb-prog-title">Campaign Progress</div>
+      <div class="sb-prog-bar"><div class="sb-prog-fill" id="sbFill"></div></div>
+      <div class="sb-prog-nums">
+        <span id="sbDone">0</span>
+        <span id="sbPct">0%</span>
+        <span id="sbTotal">0</span>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ── CONTENT ── -->
+  <main class="content">
+
+    <!-- ══════════════════════════════════════════
+         DASHBOARD PANEL
+    ══════════════════════════════════════════ -->
+    <div class="panel active" id="panel-dashboard">
+      <div class="page-title">Campaign Dashboard</div>
+      <div class="page-sub">Real-time overview of all door knock outreach activity</div>
+
+      <!-- Attendance alerts injected here -->
+      <div id="dashAlerts"></div>
+
+      <!-- Metric tiles -->
+      <div class="tiles">
+        <div class="tile">
+          <div class="tile-icon">🏘️</div>
+          <div class="tile-val" id="tile-assigned">0</div>
+          <div class="tile-lbl">Units Assigned</div>
+          <div class="tile-delta neutral" id="tile-assigned-delta">Start generating to track progress</div>
+        </div>
+        <div class="tile green">
+          <div class="tile-icon">✅</div>
+          <div class="tile-val" id="tile-remaining">—</div>
+          <div class="tile-lbl">Units Remaining</div>
+          <div class="tile-delta neutral" id="tile-remaining-delta">Upload a data file</div>
+        </div>
+        <div class="tile orange">
+          <div class="tile-icon">📆</div>
+          <div class="tile-val" id="tile-weeks">0</div>
+          <div class="tile-lbl">Weeks Completed</div>
+          <div class="tile-delta neutral" id="tile-weeks-delta">Campaign progress</div>
+        </div>
+        <div class="tile purple">
+          <div class="tile-icon">📈</div>
+          <div class="tile-val" id="tile-pct">0%</div>
+          <div class="tile-lbl">Universe Complete</div>
+          <div class="tile-delta neutral" id="tile-pct-delta">Total coverage</div>
+        </div>
+      </div>
+
+      <!-- Campaign progress bar (full) -->
+      <div class="card" id="dashProgressCard" style="display:none">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Campaign Progress</div>
+            <div class="card-sub">All-time assignment coverage across the full unit universe</div>
+          </div>
+          <span id="dashPctBig" style="font-size:26px;font-weight:800;color:var(--blue)">0%</span>
+        </div>
+        <div class="prog-track" style="height:12px">
+          <div class="prog-fill" id="dashProgFill" style="width:0%"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-top:6px">
+          <span><strong id="dashDone">0</strong> assigned</span>
+          <span><strong id="dashRemaining">—</strong> remaining</span>
+          <span>Est. <strong id="dashWksLeft">—</strong> weeks left</span>
+        </div>
+      </div>
+
+      <!-- Recent weeks -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Recent Weeks</div>
+            <div class="card-sub">Last 5 generated schedules</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="nav('history')">View all →</button>
+        </div>
+        <div id="dashHistory"></div>
+      </div>
+
+      <!-- Quick actions -->
+      <div class="two-col">
+        <div class="card" style="background:linear-gradient(135deg,var(--navy2),#1e3a5f);color:#fff;border-color:transparent">
+          <div style="font-size:30px;margin-bottom:10px">⚙️</div>
+          <div style="font-size:17px;font-weight:700;margin-bottom:6px">Generate New Week</div>
+          <div style="font-size:14px;color:#93c5fd;margin-bottom:16px;line-height:1.5">Upload this week's data file and create 6 Excel files: 5 daily + 1 master schedule. Previously assigned units are automatically skipped.</div>
+          <button class="btn" style="background:#fff;color:var(--navy2)" onclick="nav('generate')">Start →</button>
+        </div>
+        <div class="card" style="background:linear-gradient(135deg,#14532d,#166534);color:#fff;border-color:transparent">
+          <div style="font-size:30px;margin-bottom:10px">👥</div>
+          <div style="font-size:17px;font-weight:700;margin-bottom:6px">Manage Specialist Groups</div>
+          <div style="font-size:14px;color:#bbf7d0;margin-bottom:16px;line-height:1.5">Edit Groups A, B, and C — add or remove outreach specialists. Capacity is automatically calculated at 75 units per person per day.</div>
+          <button class="btn" style="background:#fff;color:#166534" onclick="nav('groups')">Edit Groups →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         GENERATE PANEL
+    ══════════════════════════════════════════ -->
+    <div class="panel" id="panel-generate">
+      <div class="page-title">Generate New Week</div>
+      <div class="page-sub">Creates 5 daily Excel files + 1 master schedule. Assignments are saved and skipped next week.</div>
+
+      <!-- Week date -->
+      <div class="card">
+        <div class="card-label"><span class="step-badge">1</span> Week</div>
+        <div class="card-title" style="margin-bottom:12px">Select week start date</div>
+        <div class="date-row" style="border-top:none;padding-top:0;margin-top:0">
+          <label for="weekStart">📅 Week starts (Monday)</label>
+          <input type="date" id="weekStart">
+          <span class="date-hint">Schedules run Mon – Fri</span>
+        </div>
+      </div>
+
+      <!-- Upload -->
+      <div class="card">
+        <div class="card-label"><span class="step-badge">2</span> Data</div>
+        <div class="card-title" style="margin-bottom:6px">Upload this week's data file</div>
+        <div class="card-sub" style="margin-bottom:14px">Full unit universe — already-assigned units are automatically detected and skipped. Any sheet name accepted.</div>
+        <div class="dropzone" id="dz" onclick="document.getElementById('fi').click()">
+          <div class="dz-icon">📄</div>
+          <div class="dz-text">Drop .xlsx here or click to browse</div>
+          <div class="dz-hint">Accepted: .xlsx · Any sheet name accepted</div>
+        </div>
+        <input type="file" id="fi" accept=".xlsx" style="display:none">
+        <div class="fstatus" id="fstatus"></div>
+        <div id="colMapPanel" style="display:none;margin-top:14px;border:1.5px solid var(--orange);border-radius:10px;padding:16px;background:var(--olt)">
+          <div style="font-weight:700;font-size:15px;margin-bottom:4px">📋 Map your columns</div>
+          <div style="font-size:13px;color:var(--muted);margin-bottom:14px">Tell the dashboard which column in your file corresponds to each required field. This is saved and auto-applied next time.</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px" id="colMapGrid"></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn-primary btn-sm" onclick="applyColMapping()">✅ Confirm Mapping</button>
+            <span id="colMapStatus" style="font-size:13px;color:var(--gmid)"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Generate -->
+      <div class="card">
+        <div class="card-label"><span class="step-badge">3</span> Generate</div>
+        <div class="card-title" style="margin-bottom:6px">Build schedule</div>
+        <div class="card-sub" style="margin-bottom:16px">Geographically assigns developments to groups, builds 5-day schedules, and saves new assignments to memory.</div>
+        <button class="btn btn-primary" id="genBtn" onclick="generate()" disabled>⚙️ &nbsp;Generate Week</button>
+        <div class="prog-wrap" id="progWrap">
+          <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+          <div class="prog-lbl" id="progLbl"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         DOWNLOADS PANEL
+    ══════════════════════════════════════════ -->
+    <div class="panel" id="panel-downloads">
+      <div class="page-title">Download Files</div>
+      <div class="page-sub" id="dlPageSub">Generate a week to see download files here.</div>
+
+      <div id="dlContent">
+        <div class="empty">
+          <span class="empty-icon">📥</span>
+          <div class="empty-title">No files generated yet</div>
+          <div class="empty-desc">Go to <strong>New Week</strong> and generate a schedule first.<br>Your files will appear here.</div>
+          <button class="btn btn-primary" style="margin-top:18px" onclick="nav('generate')">Generate Week →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         HISTORY PANEL
+    ══════════════════════════════════════════ -->
+    <div class="panel" id="panel-history">
+      <div class="page-title">Week History</div>
+      <div class="page-sub">All generated weeks and their assignment counts</div>
+      <div id="histContent"></div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         PAST SCHEDULES PANEL
+    ══════════════════════════════════════════ -->
+    <div class="panel" id="panel-files">
+      <div class="page-title">Past Schedules</div>
+      <div class="page-sub">All previously generated weeks — stats and summary for each run</div>
+      <div id="filesContent"></div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         GROUPS PANEL
+    ══════════════════════════════════════════ -->
+    <div class="panel" id="panel-groups">
+      <div class="page-title">Manage Specialist Groups</div>
+      <div class="page-sub">Add or remove groups as your team changes. Capacity: 75 units/person/day.</div>
+
+      <div class="alert info">ℹ️ &nbsp;Group changes take effect on the next generation. Previously generated weeks are not affected.</div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Group Rosters</div>
+          <button class="btn btn-primary btn-sm" onclick="addGroup()">+ Add Group</button>
+        </div>
+        <div class="grp-grid" id="grpGrid"></div>
+        <div style="display:flex;gap:10px;margin-top:4px">
+          <button class="btn btn-primary" onclick="saveGroups()">💾 &nbsp;Save Groups</button>
+          <button class="btn btn-ghost" onclick="resetGroups()">↺ Reset to Defaults</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════
+         SETTINGS PANEL
+    ══════════════════════════════════════════ -->
+    <div class="panel" id="panel-addresses">
+      <div class="page-title">Management Office Addresses</div>
+      <div class="page-sub">One address per development — shown at the top of each daily schedule Excel sheet. Search "[Development Name] NYCHA" on Google to find the PDF with the management office address.</div>
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header" style="display:flex;align-items:center;justify-content:space-between">
+          <span>Add / Update Address</span>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;padding:4px 0 8px">
+          <input id="addrDevName" placeholder="Development name (exact match)" style="flex:2;min-width:180px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--input-bg);color:var(--text);font-size:17px">
+          <input id="addrOffice" placeholder="Management office address" style="flex:3;min-width:220px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--input-bg);color:var(--text);font-size:17px">
+          <button onclick="saveOneAddress()" class="btn-pri" style="white-space:nowrap">Save Address</button>
+        </div>
+        <div style="font-size:15px;color:var(--muted)">Tip: development name must match exactly what appears in your data file (case-sensitive).</div>
+      </div>
+      <div id="addrList"></div>
+    </div>
+
+    <div class="panel" id="panel-attendance">
+      <div class="page-title">Attendance &amp; Incomplete Units</div>
+      <div class="page-sub">Log absences or partial days — missed units are automatically re-queued and prioritized next week</div>
+      <div id="attendanceAlertBanner"></div>
+      <div id="attendanceContent">
+        <div class="empty">
+          <span class="empty-icon">📋</span>
+          <div class="empty-title">No weeks generated yet</div>
+          <div class="empty-desc">Generate a schedule first, then come back here to log attendance.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-newforms">
+      <div class="page-title">NEW Google Forms Generator</div>
+      <div class="page-sub">Separate tool — uses a different Google account. Existing Google Forms tool is unaffected.</div>
+
+      <div class="card" id="newFormsSetupCard">
+        <div class="card-header">
+          <div>
+            <div class="card-title">📝 Setup — NEW Google Account</div>
+            <div class="card-sub">One-time setup using the new team Google account (nychaoutreachservices@gmail.com)</div>
+          </div>
+        </div>
+        <div class="alert info" style="margin-bottom:14px">
+          <div><strong>How it works:</strong> Deploy the script from the new Google account. After that, anyone on your team clicks "Create Google Forms" below — no Google sign-in needed. All forms go to the shared team folder automatically.</div>
+        </div>
+        <div class="card-label" style="margin-bottom:8px">Step 1 — Download the Apps Script</div>
+        <p style="font-size:15px;color:var(--muted);margin-bottom:10px;line-height:1.6">Sign into <strong>script.google.com</strong> using <em>nychaoutreachservices@gmail.com</em>. Create a new project, paste the downloaded script, and save it.</p>
+        <button class="btn btn-ghost btn-sm" onclick="downloadNewAppsScript()" style="margin-bottom:18px">⬇ Download Apps Script (.gs)</button>
+        <div class="card-label" style="margin-bottom:8px">Step 2 — Set your shared Drive folder ID</div>
+        <p style="font-size:15px;color:var(--muted);margin-bottom:8px;line-height:1.6">Open the shared Google Drive folder in the new account. The URL looks like:<br>
+        <code style="background:var(--pale);padding:2px 6px;border-radius:4px;font-size:13px">drive.google.com/drive/folders/<strong>THIS_IS_THE_ID</strong></code></p>
+        <input id="newFormsFolderInput" placeholder="Paste shared Drive folder ID here" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:6px;font-size:15px;background:var(--pale);color:var(--text);margin-bottom:14px">
+        <div class="card-label" style="margin-bottom:8px">Step 3 — Deploy &amp; paste Web App URL</div>
+        <p style="font-size:15px;color:var(--muted);margin-bottom:8px;line-height:1.6">In Apps Script: <strong>Deploy → New deployment → Web app</strong>. Set <em>Execute as</em> = <strong>Me</strong>, <em>Who has access</em> = <strong>Anyone</strong>. Copy the Web App URL.</p>
+        <input id="newFormsUrlInput" placeholder="https://script.google.com/macros/s/.../exec" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:6px;font-size:15px;background:var(--pale);color:var(--text);margin-bottom:14px">
+        <div style="display:flex;gap:10px;align-items:center">
+          <button class="btn btn-primary btn-sm" onclick="saveNewFormsConfig()">Save Configuration</button>
+          <span id="newFormsConfigStatus" style="font-size:14px;color:var(--gmid)"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">📝 Create Google Forms for This Week</div>
+            <div class="card-sub">Generates one form per group per day using the new Google account</div>
+          </div>
+        </div>
+        <div id="newFormsCreateSection">
+          <div class="alert info">Generate a schedule first (New Week tab), then come back here to create forms.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-settings">
+      <div class="page-title">Settings</div>
+      <div class="page-sub">Manage campaign memory and assignment history</div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Assignment Memory</div>
+            <div class="card-sub">Stored in your browser's localStorage — persists between sessions</div>
+          </div>
+        </div>
+        <div class="mini-stats" id="settingsStats">
+          <div class="mini-stat"><div class="mini-stat-v" id="settTotalAssigned">0</div><div class="mini-stat-l">Units Assigned</div></div>
+          <div class="mini-stat"><div class="mini-stat-v" id="settWeekCount">0</div><div class="mini-stat-l">Weeks Run</div></div>
+          <div class="mini-stat"><div class="mini-stat-v" id="settPct">—</div><div class="mini-stat-l">% Complete</div></div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-ghost btn-sm" onclick="undoLastWeek()">↩ Undo Last Week</button>
+          <button class="btn btn-danger btn-sm" onclick="confirmClear()">↺ Start Over (Clear All Memory)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">☁️ Cloud Sync — Firebase</div>
+            <div class="card-sub">Connect Firebase so all team members share the same assignment history</div>
+          </div>
+        </div>
+        <div id="fbConnectedBanner" style="display:none" class="fb-connected">✅ &nbsp;Firebase connected — all users share the same memory</div>
+        <div id="fbSetupSection">
+          <ul class="fb-steps">
+            <li>Go to <strong>console.firebase.google.com</strong> → Create project (any name) → Continue until done</li>
+            <li>In the left menu click <strong>Firestore Database</strong> → Create database → Start in <strong>test mode</strong> → Enable</li>
+            <li>Click the gear icon ⚙️ → <strong>Project settings</strong> → scroll to "Your apps" → click <strong>&lt;/&gt; Web</strong> → register app → copy the <code>firebaseConfig</code> object</li>
+            <li>Paste the config JSON below and click <strong>Connect</strong></li>
+          </ul>
+          <textarea id="fbConfigInput" rows="5"
+            placeholder='{&#10;  "apiKey": "AIza...",&#10;  "authDomain": "project.firebaseapp.com",&#10;  "projectId": "project-id",&#10;  "storageBucket": "project.appspot.com",&#10;  "messagingSenderId": "123456",&#10;  "appId": "1:123:web:abc"&#10;}'
+            style="width:100%;font-family:monospace;font-size:14px;padding:10px;border:1.5px solid var(--border);
+                   border-radius:6px;resize:vertical;background:var(--pale);color:var(--text)"></textarea>
+          <div style="display:flex;gap:10px;margin-top:10px">
+            <button class="btn btn-primary btn-sm" onclick="connectFirebase()">🔌 Connect</button>
+            <button class="btn btn-danger btn-sm" id="fbDisconnectBtn" style="display:none" onclick="disconnectFirebase()">Disconnect</button>
+          </div>
+          <div id="fbError" style="display:none;margin-top:8px;font-size:14px;color:var(--red)"></div>
+        </div>
+      </div>
+
+      <div class="card" id="formsSetupCard">
+        <div class="card-header">
+          <div>
+            <div class="card-title">📝 Google Forms Setup</div>
+            <div class="card-sub">One-time setup — forms always go to your team's shared Drive folder, not anyone's personal account</div>
+          </div>
+        </div>
+        <div class="alert info" style="margin-bottom:14px">
+          <div><strong>How it works:</strong> Deploy a script once from the team Google account. After that, anyone on your team clicks "Create Google Forms" on the Downloads page — no Google sign-in needed. All forms go to the shared team folder automatically.</div>
+        </div>
+        <div class="card-label" style="margin-bottom:8px">Step 1 — Download the Apps Script</div>
+        <p style="font-size:15px;color:var(--muted);margin-bottom:10px;line-height:1.6">Sign into <strong>script.google.com</strong> using the <em>team</em> Google account. Create a new project, paste the downloaded script, and save it.</p>
+        <button class="btn btn-ghost btn-sm" onclick="downloadAppsScript()" style="margin-bottom:18px">⬇ Download Apps Script (.gs)</button>
+        <div class="card-label" style="margin-bottom:8px">Step 2 — Set your shared Drive folder ID</div>
+        <p style="font-size:15px;color:var(--muted);margin-bottom:8px;line-height:1.6">Open the team's shared Google Drive folder. The URL looks like:<br>
+        <code style="background:var(--pale);padding:2px 6px;border-radius:4px;font-size:13px">drive.google.com/drive/folders/<strong>THIS_IS_THE_ID</strong></code></p>
+        <input id="formsFolderInput" placeholder="Paste shared Drive folder ID here" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:6px;font-size:15px;background:var(--pale);color:var(--text);margin-bottom:14px">
+        <div class="card-label" style="margin-bottom:8px">Step 3 — Deploy &amp; paste Web App URL</div>
+        <p style="font-size:15px;color:var(--muted);margin-bottom:8px;line-height:1.6">In Apps Script: <strong>Deploy → New deployment → Web app</strong>. Set <em>Execute as</em> = <strong>Me</strong>, <em>Who has access</em> = <strong>Anyone</strong>. Copy the Web App URL.</p>
+        <input id="formsUrlInput" placeholder="https://script.google.com/macros/s/.../exec" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:6px;font-size:15px;background:var(--pale);color:var(--text);margin-bottom:14px">
+        <div style="display:flex;gap:10px;align-items:center">
+          <button class="btn btn-primary btn-sm" onclick="saveFormsConfig()">Save Configuration</button>
+          <span id="formsConfigStatus" style="font-size:14px;color:var(--gmid)"></span>
+        </div>
+      </div>
+
+      <div class="card" id="emailSetupCard">
+        <div class="card-header">
+          <div>
+            <div class="card-title">✉️ Email Settings</div>
+            <div class="card-sub">Recipients for the weekly assignment summary email</div>
+          </div>
+        </div>
+        <div class="card-label" style="margin-bottom:8px">Recipients</div>
+        <p style="font-size:15px;color:var(--muted);margin-bottom:8px;line-height:1.6">One email address per line.</p>
+        <textarea id="emailRecipientsInput" rows="4"
+          style="width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:6px;
+                 font-size:15px;background:var(--pale);color:var(--text);font-family:inherit;resize:vertical;margin-bottom:12px"
+          placeholder="rjoshi@melissajohnsonassociates.com&#10;jcohen@melissajohnsonassociates.com"></textarea>
+        <div style="display:flex;gap:10px;align-items:center">
+          <button class="btn btn-primary btn-sm" onclick="saveEmailConfig()">Save Recipients</button>
+          <span id="emailConfigStatus" style="font-size:14px;color:var(--gmid)"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">🧪 Test Mode</div>
+            <div class="card-sub">Use separate storage so test runs never affect real data</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none" onclick="toggleTestMode()">
+            <span style="font-size:14px;color:var(--muted)" id="testModeLabel">Off</span>
+            <div style="position:relative;width:44px;height:24px">
+              <div id="testModeTrack" style="position:absolute;inset:0;border-radius:99px;background:var(--border);transition:background .2s"></div>
+              <div id="testModeThumb" style="position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 3px rgba(0,0,0,.3)"></div>
+            </div>
+          </div>
+        </div>
+        <p style="font-size:14px;color:var(--muted);margin-top:8px;line-height:1.6">When on, all generated schedules, history, and attendance are saved to separate test storage. Your real data is untouched. Turn off to go back to real data.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px">About</div>
+        <div style="font-size:15px;color:var(--muted);line-height:1.7">
+          <strong>Door Knock Schedule Generator</strong> for NYCHA Outreach Services.<br>
+          Each generation assigns up to 4,875 units/week across 3 specialist groups (Mon–Fri, 75 units/person/day).<br>
+          All assignment history is stored locally in your browser.
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- ── CONFIRM MODAL ── -->
+<div class="overlay" id="confirmOverlay">
+  <div class="modal">
+    <div class="modal-title" id="modalTitle">Confirm Action</div>
+    <div class="modal-body" id="modalBody">Are you sure?</div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost btn-sm" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-danger btn-sm" id="modalConfirmBtn">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════
+   FIREBASE
+═══════════════════════════════════════════════ */
+const FB_KEY='doorknock_fb_config';
+let COLL='doorknock';
+const COLL_BASE='doorknock';
+const CHUNK_SIZE=5000;
+const TEST_MODE_KEY='doorknock_test_mode';
+function isTestMode(){return localStorage.getItem(TEST_MODE_KEY)==='1';}
+function applyTestMode(){
+  const on=isTestMode();
+  const p=on?'test_':'';
+  COLL=p+COLL_BASE;
+  DEV_VISITS_KEY=p+'doorknock_dev_visits_v1';
+  STORE_KEY=p+'doorknock_v2';
+  GROUPS_KEY=p+'doorknock_groups_v1';
+  ATTENDANCE_KEY=p+'doorknock_attendance_v1';
+  REQUEUE_KEY=p+'doorknock_requeue_v1';
+  SPEC_KEYS_KEY=p+'doorknock_spec_keys_v1';
+  ATT_META_KEY=p+'doorknock_att_meta_v1';
+  const banner=document.getElementById('testModeBanner');
+  if(banner)banner.style.display=on?'flex':'none';
+  const track=document.getElementById('testModeTrack');
+  if(track)track.style.background=on?'#7c3aed':'var(--border)';
+  const thumb=document.getElementById('testModeThumb');
+  if(thumb)thumb.style.transform=on?'translateX(20px)':'translateX(0)';
+  const label=document.getElementById('testModeLabel');
+  if(label)label.textContent=on?'On':'Off';
+}
+function toggleTestMode(){
+  const on=!isTestMode();
+  localStorage.setItem(TEST_MODE_KEY,on?'1':'0');
+  applyTestMode();
+  _memCache=null;
+  refreshDashboard();
+  showToast(on?'🧪 Test mode ON — using separate storage':'✅ Test mode OFF — back to real data');
+}
+let firebaseDb=null;
+
+function getStoredFbConfig(){
+  try{return JSON.parse(localStorage.getItem(FB_KEY));}catch(e){return null;}
+}
+
+function initFirebase(config){
+  try{
+    // Delete existing app if any
+    if(firebase.apps.length)firebase.apps.forEach(a=>a.delete());
+    const app=firebase.initializeApp(config);
+    firebaseDb=firebase.firestore(app);
+    return true;
+  }catch(e){console.error('Firebase init:',e);return false;}
+}
+
+function setSyncStatus(state){
+  const badge=document.getElementById('syncBadge');
+  const lbl=document.getElementById('syncLabel');
+  if(!badge||!lbl)return;
+  badge.className='sync-badge';
+  const map={
+    ok:{cls:'ok',txt:'Synced'},
+    syncing:{cls:'syncing',txt:'Syncing…'},
+    error:{cls:'error',txt:'Sync error'},
+    local:{cls:'',txt:'Local only'}
+  };
+  const s=map[state]||map.local;
+  if(s.cls)badge.classList.add(s.cls);
+  lbl.textContent=s.txt;
+}
+
+async function loadFromFirestore(){
+  if(!firebaseDb)return null;
+  try{
+    setSyncStatus('syncing');
+    const metaSnap=await firebaseDb.collection(COLL).doc('meta').get();
+    if(!metaSnap.exists){setSyncStatus('ok');return{assigned:[],history:[],totalUniverse:0};}
+    const meta=metaSnap.data();
+    const chunkCount=meta.chunkCount||0;
+    const snaps=await Promise.all(
+      Array.from({length:chunkCount},(_,i)=>firebaseDb.collection(COLL).doc(`chunk_${i}`).get())
+    );
+    const assigned=snaps.flatMap(s=>s.exists?s.data().keys||[]:[]);
+    setSyncStatus('ok');
+    return{assigned,history:meta.history||[],totalUniverse:meta.totalUniverse||0};
+  }catch(e){
+    console.error('Firestore load:',e);
+    setSyncStatus('error');
+    return null;
+  }
+}
+
+async function saveToFirestore(mem){
+  if(!firebaseDb)return;
+  try{
+    setSyncStatus('syncing');
+    // chunk assigned array
+    const chunks=[];
+    for(let i=0;i<mem.assigned.length;i+=CHUNK_SIZE)
+      chunks.push(mem.assigned.slice(i,i+CHUNK_SIZE));
+
+    // get old chunk count for cleanup
+    let oldCount=0;
+    try{const m=await firebaseDb.collection(COLL).doc('meta').get();if(m.exists)oldCount=m.data().chunkCount||0;}catch(e){}
+
+    const batch=firebaseDb.batch();
+    // meta — strip keys from history (stored in separate week docs)
+    batch.set(firebaseDb.collection(COLL).doc('meta'),{
+      totalUniverse:mem.totalUniverse||0,
+      history:mem.history.map(h=>({label:h.label,count:h.count,ts:h.ts||0})),
+      chunkCount:chunks.length,
+      updatedAt:Date.now()
+    });
+    chunks.forEach((keys,i)=>batch.set(firebaseDb.collection(COLL).doc(`chunk_${i}`),{keys}));
+    for(let i=chunks.length;i<oldCount;i++)batch.delete(firebaseDb.collection(COLL).doc(`chunk_${i}`));
+    await batch.commit();
+    setSyncStatus('ok');
+  }catch(e){
+    console.error('Firestore save:',e);
+    setSyncStatus('error');
+  }
+}
+
+async function saveWeekDoc(weekNum,keys,label,count,devsUpdated,weekStart,specDayKeys){
+  if(!firebaseDb)return;
+  try{await firebaseDb.collection(COLL).doc(`week_${weekNum}`).set({
+    keys,label,count,devsUpdated:devsUpdated||[],
+    weekStart:weekStart||'',specDayKeys:specDayKeys||{}
+  });}
+  catch(e){console.error('Week doc save:',e);}
+}
+
+async function loadWeekDoc(weekNum){
+  if(!firebaseDb)return null;
+  try{const s=await firebaseDb.collection(COLL).doc(`week_${weekNum}`).get();
+    return s.exists?s.data():null;}
+  catch(e){return null;}
+}
+
+async function deleteWeekDoc(weekNum){
+  if(!firebaseDb)return;
+  try{await firebaseDb.collection(COLL).doc(`week_${weekNum}`).delete();}catch(e){}
+}
+
+/* ─── Dev Visits (per-development visit history for master schedule) ─── */
+let DEV_VISITS_KEY='doorknock_dev_visits_v1';
+
+function loadDevVisits(){
+  try{const s=localStorage.getItem(DEV_VISITS_KEY);return s?JSON.parse(s):{};}
+  catch(e){return{};}
+}
+function saveDevVisitsLocal(v){
+  try{localStorage.setItem(DEV_VISITS_KEY,JSON.stringify(v));}catch(e){}
+}
+async function loadDevVisitsFromFirestore(){
+  if(!firebaseDb)return null;
+  try{
+    const snap=await firebaseDb.collection(COLL).doc('dev_visits').get();
+    return snap.exists?(snap.data().visits||{}):{};
+  }catch(e){return null;}
+}
+async function saveDevVisitsToFirestore(visits){
+  if(!firebaseDb)return;
+  try{await firebaseDb.collection(COLL).doc('dev_visits').set({visits});}
+  catch(e){console.error('Dev visits save:',e);}
+}
+
+/* ─── Management Office Addresses ─── */
+const MGMT_KEY='doorknock_mgmt_v1';
+// Pre-populated from NYCHA public directory — add more via the Addresses panel
+const MGMT_OFFICES_DEFAULT={
+  "Adams":"731 Tinton Avenue, Bronx, NY 10455",
+  "Albany":"1229 Park Place, Brooklyn, NY 11213",
+  "Albany II":"1229 Park Place, Brooklyn, NY 11213",
+  "Amsterdam":"205 W 61st St, New York, NY 10023",
+  "Amsterdam Addition":"205 W 61st St, New York, NY 10023",
+  "Astoria":"4-20 Astoria Boulevard, Astoria, NY 11102",
+  "Atlantic Terminal Site 4b":"185 Nevins Street, Brooklyn, NY 11217",
+  "Baisley Park":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "Baruch Houses":"100 Columbia Street, New York, NY 10002",
+  "Baruch Houses Addition":"100 Columbia Street, New York, NY 10002",
+  "Beach 41st Street-Beach Channel Drive":"38-20 Beach Channel Drive, Far Rockaway, NY 11691",
+  "Bland":"34-45 Linden Place, Flushing, NY 11354",
+  "Borinquen Plaza II":"130 Humboldt Street, Brooklyn, NY 11206",
+  "Boynton Avenue Rehab":"1605 East 174th Street, Bronx, NY 10472",
+  "Bracetti Plaza":"640 East 5th Street, New York, NY 10009",
+  "Breukelen":"618 East 108th Street, Brooklyn, NY 11236",
+  "Brevoort":"296 Ralph Avenue, Brooklyn, NY 11233",
+  "Bronx River Addition":"1605 East 174th Street, Bronx, NY 10472",
+  "Brown":"1424 East New York Avenue, Brooklyn, NY 11212",
+  "Brownsville":"307 Blake Avenue, Brooklyn, NY 11212",
+  "Bryant Avenue-East 174th Street":"998 East 167th Street, Bronx, NY 10459",
+  "Bushwick":"372 Bushwick Avenue, Brooklyn, NY 11206",
+  "Butler":"1402 Webster Avenue, Bronx, NY 10456",
+  "Carey Gardens":"2955 West 24th Street, Brooklyn, NY 11224",
+  "Carleton Manor":"85-10 Rockaway Beach Boulevard, Far Rockaway, NY 11693",
+  "Carver":"1475 Madison Avenue, New York, NY 10029",
+  "Cassidy-Lafayette":"121 Jersey Street, Staten Island, NY 10301",
+  "Castle Hill":"645 Castle Hill Avenue, Bronx, NY 10473",
+  "Chelsea":"430 W 26th St, New York, NY 10001",
+  "Claremont Rehab (Group 2)":"1052 Teller Avenue, Bronx, NY 10456",
+  "Claremont Rehab (Group 3)":"1052 Teller Avenue, Bronx, NY 10456",
+  "Claremont Rehab (Group 4)":"1052 Teller Avenue, Bronx, NY 10456",
+  "Claremont Rehab (Group 5)":"1052 Teller Avenue, Bronx, NY 10456",
+  "Clason Point Gardens":"1710 Lafayette Avenue, Bronx, NY 10473",
+  "Clinton":"1744 Lexington Avenue, New York, NY 10029",
+  "College Avenue-East 165th Street":"1052 Teller Avenue, Bronx, NY 10456",
+  "Coney Island":"2940 W 31st St, Brooklyn, NY 11224",
+  "Coney Island I (Site 1b)":"2955 West 24th Street, Brooklyn, NY 11224",
+  "Coney Island I (Site 8)":"2959 West 33rd Street, Brooklyn, NY 11224",
+  "Coney Island I (Sites 4 & 5)":"2940 W 31st St, Brooklyn, NY 11224",
+  "Conlon Lihfe Towers":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "Cypress Hills":"600 Euclid Avenue, Brooklyn, NY 11208",
+  "De Hostos Apartments":"124 West 91st Street, New York, NY 10024",
+  "Douglass Addition":"880 Columbus Avenue, New York, NY 10025",
+  "Douglass I":"880 Columbus Avenue, New York, NY 10025",
+  "Douglass II":"880 Columbus Avenue, New York, NY 10025",
+  "Drew Hamilton":"210 West 142nd Street, New York, NY 10030",
+  "Dyckman":"215 Nagle Avenue, New York, NY 10034",
+  "East 165th Street-Bryant Avenue":"998 East 167th Street, Bronx, NY 10459",
+  "East 173rd Street-Vyse Avenue":"998 East 167th Street, Bronx, NY 10459",
+  "East New York City Line":"600 Euclid Avenue, Brooklyn, NY 11208",
+  "East River":"418 E 105th St, New York, NY 10029",
+  "Elliott":"430 W 26th St, New York, NY 10001",
+  "Farragut":"251 Nassau Street, Brooklyn, NY 11201",
+  "FHA Repossessed Houses (Group I)":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "FHA Repossessed Houses (Group II)":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "FHA Repossessed Houses (Group III)":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "FHA Repossessed Houses (Group IX)":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "FHA Repossessed Houses (Group V)":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "FHA Repossessed Houses (Group VI)":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "FHA Repossessed Houses (Group VII)":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "FHA Repossessed Houses (Group X)":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "First Houses":"640 East 5th Street, New York, NY 10009",
+  "Forest":"1010 Trinity Avenue, Bronx, NY 10456",
+  "Garvey (Group A)":"1424 East New York Avenue, Brooklyn, NY 11212",
+  "Glebe Avenue-Westchester Avenue":"1090 Rosedale Ave, Bronx, NY 10472",
+  "Glenmore Plaza":"230 Powell Street, Brooklyn, NY 11212",
+  "Glenwood":"1660 Ralph Avenue, Brooklyn, NY 11236",
+  "Gompers":"50 Pitt Street, New York, NY 10002",
+  "Gowanus":"211 Hoyt Street, Brooklyn, NY 11217",
+  "Grant":"1320 Amsterdam Avenue, New York, NY 10027",
+  "Gravesend":"2959 West 33rd Street, Brooklyn, NY 11224",
+  "Haber":"2955 West 24th Street, Brooklyn, NY 11224",
+  "Hammel":"85-10 Rockaway Beach Boulevard, Far Rockaway, NY 11693",
+  "Hernandez":"50 Pitt Street, New York, NY 10002",
+  "Hoe Avenue-East 173rd Street":"998 East 167th Street, Bronx, NY 10459",
+  "Hunts Point Avenue Rehab":"998 East 167th Street, Bronx, NY 10459",
+  "Hylan":"372 Bushwick Avenue, Brooklyn, NY 11206",
+  "Ingersoll":"120 Navy Walk, Brooklyn, NY 11201",
+  "International Tower":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "Jackson":"3145 Park Avenue, Bronx, NY 10451",
+  "Jefferson":"300 East 115th Street, New York, NY 10029",
+  "Johnson":"1844 Lexington Avenue, New York, NY 10029",
+  "King Towers":"90 Lenox Avenue, New York, NY 10026",
+  "Kingsborough":"1880 Pacific Street, Brooklyn, NY 11233",
+  "Kingsborough Extension":"1880 Pacific Street, Brooklyn, NY 11233",
+  "La Guardia":"250 Madison Street, New York, NY 10002",
+  "La Guardia Addition":"250 Madison Street, New York, NY 10002",
+  "Lafayette":"387 Lafayette Ave, Brooklyn, NY 11238",
+  "Latimer Gardens":"34-45 Linden Place, Flushing, NY 11354",
+  "Leavitt Street-34th Avenue":"34-45 Linden Place, Flushing, NY 11354",
+  "Lexington":"1773 3rd Avenue, New York, NY 10029",
+  "Lincoln":"2142 Madison Avenue, New York, NY 10037",
+  "Long Island Baptist Houses":"578 Blake Avenue, Brooklyn, NY 11207",
+  "Longfellow Avenue Rehab":"998 East 167th Street, Bronx, NY 10459",
+  "Lower East Side I Infill":"50 Pitt Street, New York, NY 10002",
+  "Lower East Side II":"640 East 5th Street, New York, NY 10009",
+  "Lower East Side III":"1946 A C Powell Boulevard, New York, NY 10026",
+  "Lower East Side Rehab (Group 5)":"640 East 5th Street, New York, NY 10009",
+  "Marble Hill":"5220 Broadway, Bronx, NY 10463",
+  "Marcy":"648 Park Avenue, Brooklyn, NY 11206",
+  "Mariner's Harbor":"200 Lockman Ave, Staten Island, NY 10303",
+  "Marlboro":"2740 86th Street, Brooklyn, NY 11223",
+  "Melrose":"345 East 153rd Street, Bronx, NY 10451",
+  "Meltzer Tower":"50 Pitt Street, New York, NY 10002",
+  "Mill Brook":"160 Saint Anns Avenue, Bronx, NY 10454",
+  "Mill Brook Extension":"160 Saint Anns Avenue, Bronx, NY 10454",
+  "Mitchel":"225 Alexander Avenue, Bronx, NY 10454",
+  "Monroe":"1779 Story Avenue, Bronx, NY 10473",
+  "Morris II":"3663 3rd Avenue, Bronx, NY 10456",
+  "Morrisania Air Rights":"3145 Park Avenue, Bronx, NY 10451",
+  "Mott Haven":"373 East 141st Street, Bronx, NY 10454",
+  "New Lane Area":"84 Lamport Boulevard, Staten Island, NY 10305",
+  "Nostrand":"2955 Avenue W, Brooklyn, NY 11229",
+  "O'Dwyer Gardens":"2959 West 33rd Street, Brooklyn, NY 11224",
+  "Ocean Bay Apartments (Oceanside)":"38-20 Beach Channel Drive, Far Rockaway, NY 11691",
+  "Patterson":"301 East 143rd Street, Bronx, NY 10451",
+  "Pelham Parkway":"2420 Bronxwood Avenue, Bronx, NY 10469",
+  "Pink":"2632 Linden Boulevard, Brooklyn, NY 11208",
+  "Polo Grounds Towers":"2975 F Douglass Boulevard, New York, NY 10039",
+  "Pomonok":"67-10 Parsons Boulevard, Flushing, NY 11365",
+  "Queensbridge North":"10-05 41st Avenue, Long Island City, NY 11101",
+  "Queensbridge South":"10-06 41st Avenue, Long Island City, NY 11101",
+  "Rangel":"159-16 Harlem River Drive, New York, NY 10039",
+  "Ravenswood":"21-10 35th Avenue, Astoria, NY 11106",
+  "Red Hook East":"62 Mill Street, Brooklyn, NY 11231",
+  "Red Hook West":"55 Dwight Street, Brooklyn, NY 11231",
+  "Redfern":"14-56 Beach Channel Drive, Far Rockaway, NY 11691",
+  "Rehab Program (College Point)":"34-45 Linden Place, Flushing, NY 11354",
+  "Rehab Program (Douglass Rehabs)":"1946 A C Powell Boulevard, New York, NY 10026",
+  "Rehab Program (Wise Rehab)":"124 West 91st Street, New York, NY 10024",
+  "Riis":"454 East 10th Street, New York, NY 10009",
+  "Robbins Plaza":"403 East 93rd Street, New York, NY 10128",
+  "Roosevelt I":"314 Pulaski Street, Brooklyn, NY 11206",
+  "Saint Mary's Park":"649 Westchester Avenue, Bronx, NY 10455",
+  "Saint Nicholas":"215 West 127th Street, New York, NY 10027",
+  "Seward Park Extension":"50 Pitt Street, New York, NY 10002",
+  "Sheepshead Bay":"2955 Avenue W, Brooklyn, NY 11229",
+  "Shelton House":"116-45 Guy Brewer Boulevard, Jamaica, NY 11434",
+  "Smith":"21 Saint James Place, New York, NY 10038",
+  "Sonia Sotomayor Houses":"1090 Rosedale Ave, Bronx, NY 10472",
+  "Soundview":"1720 Seward Avenue, Bronx, NY 10473",
+  "South Beach":"84 Lamport Boulevard, Staten Island, NY 10305",
+  "South Jamaica I":"106-62 160th Street, Jamaica, NY 11433",
+  "Stanton Street":"1946 A C Powell Boulevard, New York, NY 10026",
+  "Straus":"228 E 28th St, New York, NY 10016",
+  "Sumner":"20 Lewis Avenue, Brooklyn, NY 11206",
+  "Surfside Gardens":"2940 W 31st St, Brooklyn, NY 11224",
+  "Taft":"1740 Madison Ave, New York, NY 10029",
+  "Taylor Street-Wythe Avenue":"632 Wythe Place, Brooklyn, NY 11211",
+  "Teller Avenue-East 166th Street":"1052 Teller Avenue, Bronx, NY 10456",
+  "Thomas Apartments":"124 West 91st Street, New York, NY 10024",
+  "Throggs Neck":"2824 Schley Ave, Bronx, NY 10465",
+  "Throggs Neck Addition":"2824 Schley Ave, Bronx, NY 10465",
+  "Tilden":"282 Dumont Ave, Brooklyn, NY 11212",
+  "Todt Hill":"815 Manor Road, Staten Island, NY 10314",
+  "Tompkins":"105 Tompkins Avenue, Brooklyn, NY 11206",
+  "Two Bridges Ura (Site 7)":"250 Madison Street, New York, NY 10002",
+  "Unity Plaza (Sites 17,24,25a)":"578 Blake Avenue, Brooklyn, NY 11207",
+  "Unity Plaza (Sites 4-27)":"578 Blake Avenue, Brooklyn, NY 11207",
+  "Van Dyke I":"370 Blake Avenue, Brooklyn, NY 11212",
+  "Van Dyke II":"403 Powell Street, Brooklyn, NY 11212",
+  "Vandalia Avenue":"17 Vandalia Avenue, Brooklyn, NY 11239",
+  "Vladeck":"356 Madison Street, New York, NY 10002",
+  "Vladeck II":"356 Madison Street, New York, NY 10002",
+  "Wagner":"2396 1st Ave, New York, NY 10035",
+  "Wald":"54 Avenue D, New York, NY 10009",
+  "Washington":"1773 3rd Avenue, New York, NY 10029",
+  "Webster":"400 East 169th Street, Bronx, NY 10456",
+  "West Farms Road Rehab":"998 East 167th Street, Bronx, NY 10459",
+  "West Farms Square Conventional":"998 East 167th Street, Bronx, NY 10459",
+  "West Tremont Avenue-Sedgwick Avenue Area":"162 West 174th Street, Bronx, NY 10453",
+  "Whitman":"287 Myrtle Avenue, Brooklyn, NY 11205",
+  "Wilson":"418 E 105th St, New York, NY 10029",
+  "Woodside":"50-51 Broadway, Woodside, NY 11377",
+  "Woodson":"403 Powell Street, Brooklyn, NY 11212"
+};
+const DEVNAMES_KEY='doorknock_devnames_v1';
+function loadMgmtOffices(){
+  try{
+    const s=localStorage.getItem(MGMT_KEY);
+    const saved=s?JSON.parse(s):{};
+    // Merge defaults (saved values take priority)
+    return Object.assign({},MGMT_OFFICES_DEFAULT,saved);
+  }catch(e){return Object.assign({},MGMT_OFFICES_DEFAULT);}
+}
+function saveMgmtOfficesLocal(data){
+  try{localStorage.setItem(MGMT_KEY,JSON.stringify(data));}catch(e){}
+}
+async function saveMgmtOfficesToFirestore(data){
+  if(!firebaseDb)return;
+  try{await firebaseDb.collection(COLL).doc('mgmt_offices').set({offices:data});}
+  catch(e){console.error('Mgmt offices save:',e);}
+}
+async function loadMgmtOfficesFromFirestore(){
+  if(!firebaseDb)return null;
+  try{
+    const snap=await firebaseDb.collection(COLL).doc('mgmt_offices').get();
+    return snap.exists?(snap.data().offices||{}):null;
+  }catch(e){return null;}
+}
+
+async function clearFirestore(){
+  if(!firebaseDb)return;
+  try{
+    const metaSnap=await firebaseDb.collection(COLL).doc('meta').get();
+    if(!metaSnap.exists)return;
+    const meta=metaSnap.data();
+    const chunkCount=meta.chunkCount||0;
+    const weekCount=(meta.history||[]).length;
+    const batch=firebaseDb.batch();
+    batch.delete(firebaseDb.collection(COLL).doc('meta'));
+    batch.delete(firebaseDb.collection(COLL).doc('dev_visits'));
+    for(let i=0;i<chunkCount;i++)batch.delete(firebaseDb.collection(COLL).doc(`chunk_${i}`));
+    for(let i=1;i<=weekCount;i++)batch.delete(firebaseDb.collection(COLL).doc(`week_${i}`));
+    await batch.commit();
+  }catch(e){console.error('Firestore clear:',e);}
+}
+
+// Force refresh cache from cloud before a generate
+async function refreshMemFromCloud(){
+  const cloud=await loadFromFirestore();
+  if(cloud!==null){
+    _memCache=cloud;
+    try{localStorage.setItem(STORE_KEY,JSON.stringify(cloud));}catch(e){}
+  }
+  // also sync dev visits
+  const cloudVisits=await loadDevVisitsFromFirestore();
+  if(cloudVisits!==null)saveDevVisitsLocal(cloudVisits);
+  // sync management office addresses
+  const cloudOffices=await loadMgmtOfficesFromFirestore();
+  if(cloudOffices!==null){
+    const local=JSON.parse(localStorage.getItem(MGMT_KEY)||'{}');
+    saveMgmtOfficesLocal(Object.assign({},local,cloudOffices));
+  }
+  // sync forms config (Apps Script URL + folder ID)
+  const cloudForms=await loadFormsConfigFromFirestore();
+  if(cloudForms&&cloudForms.webAppUrl){
+    const local=loadFormsConfig();
+    if(!local.webAppUrl)localStorage.setItem(FORMS_KEY,JSON.stringify(cloudForms));
+  }
+  const cloudNewForms=await loadNewFormsConfigFromFirestore();
+  if(cloudNewForms&&cloudNewForms.webAppUrl){
+    const localNew=loadNewFormsConfig();
+    if(!localNew.webAppUrl)localStorage.setItem(NEW_FORMS_KEY,JSON.stringify(cloudNewForms));
+  }
+}
+
+/* ─── Firebase config UI ─── */
+async function connectFirebase(){
+  const raw=document.getElementById('fbConfigInput').value.trim();
+  const errEl=document.getElementById('fbError');
+  errEl.style.display='none';
+  let config;
+  try{config=JSON.parse(raw);}
+  catch(e){
+    // try to handle JS object literal (unquoted keys)
+    try{config=JSON.parse(raw.replace(/(\w+)\s*:/g,'"$1":').replace(/'/g,'"'));}
+    catch(e2){errEl.textContent='❌ Invalid JSON. Copy the config object exactly as shown in Firebase Console.';errEl.style.display='block';return;}
+  }
+  if(!config.projectId){errEl.textContent='❌ Missing projectId — make sure you copied the full config.';errEl.style.display='block';return;}
+  const ok=initFirebase(config);
+  if(!ok){errEl.textContent='❌ Failed to initialise Firebase. Check the config and try again.';errEl.style.display='block';return;}
+  localStorage.setItem(FB_KEY,JSON.stringify(config));
+  // test connection
+  try{
+    await firebaseDb.collection(COLL).doc('meta').get();
+  }catch(e){
+    errEl.textContent='❌ Connected but Firestore returned an error: '+e.message+'. Check your Firestore rules allow read/write.';
+    errEl.style.display='block';return;
+  }
+  showToast('Firebase connected ✓ — refreshing data…');
+  refreshFbUI();
+  await refreshMemFromCloud();
+  refreshDashboard();refreshSettings();renderHistory();
+}
+
+function disconnectFirebase(){
+  showModal('Disconnect Firebase?','This device will switch back to local-only memory. Other users will still use the cloud.',()=>{
+    localStorage.removeItem(FB_KEY);
+    firebaseDb=null;
+    setSyncStatus('local');
+    refreshFbUI();
+    showToast('Disconnected — using local storage');
+  });
+}
+
+function refreshFbUI(){
+  const cfg=getStoredFbConfig();
+  document.getElementById('fbConnectedBanner').style.display=cfg?'flex':'none';
+  document.getElementById('fbDisconnectBtn').style.display=cfg?'inline-flex':'none';
+  if(cfg){
+    document.getElementById('fbConfigInput').value=JSON.stringify(cfg,null,2);
+    setSyncStatus('ok');
+  }else{
+    setSyncStatus('local');
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   CONSTANTS & STATE
+═══════════════════════════════════════════════ */
+const GROUPS_DEF=[
+  {id:'A',names:['Yarah','Maureen','Lamont','Gail','Kameron']},
+  {id:'B',names:['Alima','Ashley','Najee','Jordan']},
+  {id:'C',names:['Rochine','Raumy','James','Shadman']}
+];
+const MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DN=['Mon','Tue','Wed','Thu','Fri'];
+let STORE_KEY='doorknock_v2';
+let GROUPS_KEY='doorknock_groups_v1';
+
+let wb=null, wbName='', results=null;
+let currentGroups=null;
+
+/* ═══════════════════════════════════════════════
+   NAVIGATION
+═══════════════════════════════════════════════ */
+function nav(id){
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.sb-item').forEach(i=>i.classList.remove('active'));
+  document.getElementById('panel-'+id).classList.add('active');
+  document.getElementById('nav-'+id).classList.add('active');
+  if(id==='dashboard')refreshDashboard();
+  if(id==='history')renderHistory();
+  if(id==='settings'){refreshSettings();refreshFormsSetupUI();refreshEmailSetupUI();}
+  if(id==='newforms'){refreshNewFormsSetupUI();renderNewFormsCreateSection();}
+  if(id==='groups')renderGroups();
+  if(id==='downloads'&&results)renderDownloads();
+  if(id==='files')renderFiles();
+  if(id==='addresses')renderAddresses();
+  if(id==='attendance'){renderAttendance();checkAttendanceAlerts();}
+}
+
+/* ═══════════════════════════════════════════════
+   LOCAL STORAGE — MEMORY (with cloud cache)
+═══════════════════════════════════════════════ */
+let _memCache=null;
+
+function loadMemory(){
+  if(_memCache)return _memCache;
+  try{
+    const s=localStorage.getItem(STORE_KEY);
+    _memCache=s?JSON.parse(s):{assigned:[],history:[],totalUniverse:0};
+    return _memCache;
+  }catch(e){_memCache={assigned:[],history:[],totalUniverse:0};return _memCache;}
+}
+function saveMemory(mem){
+  _memCache=mem;
+  try{localStorage.setItem(STORE_KEY,JSON.stringify(mem));}
+  catch(e){
+    try{const t={...mem,assigned:mem.assigned.slice(-50000)};localStorage.setItem(STORE_KEY,JSON.stringify(t));}
+    catch(e2){console.error('Storage error:',e2);}
+  }
+  // async fire-and-forget to Firestore
+  saveToFirestore(mem);
+}
+function getAssignedSet(){
+  return new Set(loadMemory().assigned.map(k=>normalizeStoredKey(k)));
+}
+
+function loadGroups(){
+  try{const s=localStorage.getItem(GROUPS_KEY);return s?JSON.parse(s):JSON.parse(JSON.stringify(GROUPS_DEF));}
+  catch(e){return JSON.parse(JSON.stringify(GROUPS_DEF));}
+}
+function saveGroupsToStorage(g){localStorage.setItem(GROUPS_KEY,JSON.stringify(g));}
+
+/* ═══════════════════════════════════════════════
+   CONFIRM MODAL
+═══════════════════════════════════════════════ */
+let _pendingAction=null;
+function showModal(title,body,onConfirm,confirmLabel='Confirm',danger=true){
+  document.getElementById('modalTitle').textContent=title;
+  document.getElementById('modalBody').textContent=body;
+  const btn=document.getElementById('modalConfirmBtn');
+  btn.textContent=confirmLabel;
+  btn.className='btn btn-sm '+(danger?'btn-danger':'btn-primary');
+  _pendingAction=onConfirm;
+  document.getElementById('confirmOverlay').classList.add('open');
+}
+function closeModal(){document.getElementById('confirmOverlay').classList.remove('open');_pendingAction=null;}
+document.getElementById('modalConfirmBtn').onclick=()=>{closeModal();if(_pendingAction)_pendingAction();};
+document.getElementById('confirmOverlay').addEventListener('click',e=>{if(e.target===e.currentTarget)closeModal();});
+
+/* ═══════════════════════════════════════════════
+   DASHBOARD
+═══════════════════════════════════════════════ */
+function refreshDashboard(){
+  const mem=loadMemory();
+  const done=mem.assigned.length, total=mem.totalUniverse||0;
+  const pct=total?Math.round((done/total)*100):0;
+  const wksLeft=total&&done<total?Math.ceil((total-done)/4875):'—';
+  const lastWeek=mem.history.length?mem.history[mem.history.length-1]:null;
+
+  setEl('tile-assigned',done.toLocaleString());
+  setEl('tile-remaining',total?(total-done).toLocaleString():'—');
+  setEl('tile-weeks',mem.history.length);
+  setEl('tile-pct',pct+'%');
+  setEl('tile-assigned-delta',lastWeek?`Last week: ${lastWeek.count.toLocaleString()} units`:'Start generating to track progress');
+  setEl('tile-remaining-delta',total?`${pct}% of ${total.toLocaleString()} assigned`:'Upload a data file');
+  setEl('tile-weeks-delta',lastWeek?`Last: ${lastWeek.label}`:'Campaign progress');
+  setEl('tile-pct-delta',wksLeft!=='—'?`Est. ${wksLeft} weeks left`:'Total coverage');
+
+  // progress bar
+  const pc=document.getElementById('dashProgressCard');
+  if(total){
+    pc.style.display='block';
+    setEl('dashPctBig',pct+'%');
+    document.getElementById('dashProgFill').style.width=pct+'%';
+    setEl('dashDone',done.toLocaleString());
+    setEl('dashRemaining',(total-done).toLocaleString());
+    setEl('dashWksLeft',wksLeft);
+  } else {
+    pc.style.display='none';
+  }
+
+  // history table
+  const hist=document.getElementById('dashHistory');
+  if(!mem.history.length){
+    hist.innerHTML=`<div class="empty" style="padding:24px"><span class="empty-icon" style="font-size:32px">📅</span>
+      <div class="empty-desc">No weeks generated yet. <a href="#" onclick="nav('generate');return false">Generate your first week →</a></div></div>`;
+  } else {
+    const rows=mem.history.slice(-5).reverse().map((h,i,arr)=>{
+      const wn=mem.history.length-i;
+      return`<tr><td><span class="hist-tag">Week ${wn}</span></td><td>${h.label}</td>
+        <td style="font-weight:700">${h.count.toLocaleString()}</td>
+        <td style="color:var(--muted)">${h.ts?new Date(h.ts).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'—'}</td></tr>`;
+    }).join('');
+    hist.innerHTML=`<table class="hist-table"><thead><tr><th>#</th><th>Week</th><th>Units</th><th>Generated</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  // sidebar
+  const sp=document.getElementById('sbProgress');
+  if(total){
+    sp.style.display='block';
+    document.getElementById('sbFill').style.width=pct+'%';
+    setEl('sbDone',done.toLocaleString());
+    setEl('sbPct',pct+'%');
+    setEl('sbTotal',total.toLocaleString());
+  }
+  setEl('histBadge',mem.history.length);
+
+  // header badge
+  const hdrBadge=document.getElementById('hdrWeekBadge');
+  hdrBadge.textContent=lastWeek?`Last: ${lastWeek.label}`:'No weeks run yet';
+  checkAttendanceAlerts();
+}
+
+/* ═══════════════════════════════════════════════
+   HISTORY PANEL
+═══════════════════════════════════════════════ */
+function renderHistory(){
+  const mem=loadMemory();
+  const hc=document.getElementById('histContent');
+  if(!mem.history.length){
+    hc.innerHTML=`<div class="empty"><span class="empty-icon">📅</span>
+      <div class="empty-title">No weeks yet</div>
+      <div class="empty-desc">Generate your first week to see history here.</div>
+      <button class="btn btn-primary" style="margin-top:18px" onclick="nav('generate')">Generate Week →</button></div>`;
+    return;
+  }
+  const rows=mem.history.slice().reverse().map((h,i)=>{
+    const wn=mem.history.length-i;
+    const gen=h.ts?new Date(h.ts).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'}):'Unknown';
+    return`<tr><td><span class="hist-tag">Week ${wn}</span></td><td style="font-weight:600">${h.label}</td>
+      <td style="font-weight:700;color:var(--blue)">${h.count.toLocaleString()}</td><td>${gen}</td></tr>`;
+  }).join('');
+  hc.innerHTML=`
+    <div class="card" style="margin-bottom:14px">
+      <div class="mini-stats">
+        <div class="mini-stat"><div class="mini-stat-v">${mem.history.length}</div><div class="mini-stat-l">Total Weeks</div></div>
+        <div class="mini-stat"><div class="mini-stat-v">${mem.assigned.length.toLocaleString()}</div><div class="mini-stat-l">Total Units</div></div>
+        <div class="mini-stat"><div class="mini-stat-v">${mem.history.length?Math.round(mem.assigned.length/mem.history.length).toLocaleString():'—'}</div><div class="mini-stat-l">Avg Units/Week</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">All Weeks</div>
+        <button class="btn btn-danger btn-sm" onclick="confirmUndoLast()">↩ Undo Last</button>
+      </div>
+      <table class="hist-table"><thead><tr><th>#</th><th>Week</th><th>Units Assigned</th><th>Generated On</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    </div>`;
+}
+
+/* ═══════════════════════════════════════════════
+   SETTINGS
+═══════════════════════════════════════════════ */
+function refreshSettings(){
+  const mem=loadMemory();
+  const done=mem.assigned.length, total=mem.totalUniverse||0;
+  setEl('settTotalAssigned',done.toLocaleString());
+  setEl('settWeekCount',mem.history.length);
+  setEl('settPct',total?Math.round((done/total)*100)+'%':'—');
+  refreshFbUI();
+}
+function confirmClear(){
+  showModal('Start Over?',
+    'This will permanently delete all assignment history for ALL users. This cannot be undone.',
+    async()=>{
+      _memCache=null;
+      localStorage.removeItem(STORE_KEY);
+      localStorage.removeItem(DEV_VISITS_KEY);
+      await clearFirestore();
+      refreshDashboard();refreshSettings();renderHistory();
+      document.getElementById('dlBadge').style.display='none';results=null;renderDownloads();
+    });
+}
+function confirmUndoLast(){
+  const mem=loadMemory();
+  if(!mem.history.length){alert('No history to undo.');return;}
+  const last=mem.history[mem.history.length-1];
+  showModal('Undo Last Week?',
+    `Remove assignments from "${last.label}" (${last.count.toLocaleString()} units)? Those units will be re-available for scheduling.`,
+    undoLastWeek);
+}
+async function undoLastWeek(){
+  const mem=loadMemory();
+  if(!mem.history.length)return;
+  const weekNum=mem.history.length;
+  const last=mem.history.pop();
+  // Undo assigned units
+  let keys=last.keys||null;
+  let devsUpdated=null;
+  if(firebaseDb){
+    const weekDoc=await loadWeekDoc(weekNum);
+    if(weekDoc){keys=weekDoc.keys||keys;devsUpdated=weekDoc.devsUpdated||null;}
+  }
+  if(keys&&keys.length){
+    const toRemove=new Set(keys);
+    mem.assigned=mem.assigned.filter(k=>!toRemove.has(k));
+  }else{
+    mem.assigned=mem.assigned.slice(0,mem.assigned.length-last.count);
+  }
+  saveMemory(mem);
+  // Undo dev visits
+  const devVisits=loadDevVisits();
+  if(devsUpdated&&devsUpdated.length){
+    // remove the specific visit entries added this week (in reverse order to keep indices stable)
+    [...devsUpdated].reverse().forEach(({dev,visitIdx})=>{
+      if(devVisits[dev]&&devVisits[dev].visits.length>visitIdx){
+        devVisits[dev].visits.splice(visitIdx,1);
+        if(!devVisits[dev].visits.length)delete devVisits[dev];
+      }
+    });
+  }else{
+    // fallback: remove last visit from each dev that had one
+    Object.keys(devVisits).forEach(dev=>{
+      if(devVisits[dev].visits.length)devVisits[dev].visits.pop();
+      if(!devVisits[dev].visits.length)delete devVisits[dev];
+    });
+  }
+  saveDevVisitsLocal(devVisits);
+  await Promise.all([
+    deleteWeekDoc(weekNum),
+    saveDevVisitsToFirestore(devVisits)
+  ]);
+  refreshDashboard();refreshSettings();renderHistory();
+}
+
+/* ═══════════════════════════════════════════════
+   GROUPS
+═══════════════════════════════════════════════ */
+const GRP_COLORS=['gA','gB','gC','gD','gE','gF'];
+const GRP_HEAD_COLORS=['#1e3a5f','#14532d','#3b1f6a','#7c2d12','#164e63','#3f3f46'];
+
+function renderGroups(){
+  currentGroups=loadGroups();
+  const g=document.getElementById('grpGrid');g.innerHTML='';
+  currentGroups.forEach((gd,idx)=>{
+    const cap=gd.names.length*75,el=document.createElement('div');
+    el.className='grp-card';
+    const headColor=GRP_HEAD_COLORS[idx%GRP_HEAD_COLORS.length];
+    el.innerHTML=`
+      <div class="grp-head" style="background:${headColor};display:flex;align-items:baseline;justify-content:space-between;padding:10px 14px">
+        <div style="display:flex;align-items:baseline;gap:8px">
+          <input class="grp-id-input" value="${gd.id}" id="gid_${idx}"
+            style="background:transparent;border:none;border-bottom:1px solid rgba(255,255,255,.4);color:#fff;
+                   font-size:16px;font-weight:700;width:60px;outline:none;padding:0 2px"
+            placeholder="Name" title="Group name (e.g. A, B, Team 1)">
+          <span class="grp-cap" id="cap_${gd.id}">${gd.names.length} people · ${cap}/day</span>
+        </div>
+        <button onclick="removeGroup(${idx})" title="Remove group"
+          style="background:rgba(255,255,255,.15);border:none;color:#fff;border-radius:4px;
+                 padding:2px 8px;cursor:pointer;font-size:14px;line-height:1.4">✕</button>
+      </div>
+      <textarea class="grp-ta" id="names_${gd.id}" oninput="refreshCap('${gd.id}')">${gd.names.join('\n')}</textarea>
+      <div class="grp-hint">One name per line · 75 units/person/day</div>`;
+    g.appendChild(el);
+  });
+}
+function refreshCap(id){
+  const n=getNames(id).length;
+  const el=document.getElementById(`cap_${id}`);
+  if(el)el.textContent=`${n} people · ${n*75}/day`;
+}
+function getNames(id){const ta=document.getElementById(`names_${id}`);return ta?ta.value.split('\n').map(s=>s.trim()).filter(Boolean):[];}
+function getGroups(){
+  return loadGroups().map((gd,idx)=>{
+    // read names from textarea; fall back to stored names
+    const sp=getNames(gd.id);
+    const names=sp.length?sp:gd.names;
+    if(!names.length)throw new Error(`Group ${gd.id} has no specialists`);
+    return{id:gd.id,specialists:names,capacity:names.length*75,maxCapacity:names.length*100};
+  });
+}
+function addGroup(){
+  const groups=loadGroups();
+  // Auto-assign next letter
+  const used=new Set(groups.map(g=>g.id));
+  const letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let newId='Group '+(groups.length+1);
+  for(const l of letters){if(!used.has(l)){newId=l;break;}}
+  groups.push({id:newId,names:[]});
+  saveGroupsToStorage(groups);
+  renderGroups();
+  showToast(`Group ${newId} added`);
+}
+function removeGroup(idx){
+  const groups=loadGroups();
+  if(groups.length<=1){showToast('Must have at least one group');return;}
+  const id=groups[idx].id;
+  showModal(`Remove Group ${id}?`,`This removes Group ${id} and all its members. Previously generated schedules are not affected.`,()=>{
+    groups.splice(idx,1);
+    saveGroupsToStorage(groups);
+    renderGroups();
+    showToast(`Group ${id} removed`);
+  });
+}
+function saveGroups(){
+  const groups=loadGroups();
+  // read updated IDs and names from inputs
+  const inputs=document.querySelectorAll('.grp-id-input');
+  const saved=groups.map((gd,idx)=>{
+    const newId=inputs[idx]?inputs[idx].value.trim()||gd.id:gd.id;
+    return{id:newId,names:getNames(gd.id)};
+  });
+  saveGroupsToStorage(saved);
+  showToast('Groups saved ✓');
+  renderGroups();
+}
+function resetGroups(){
+  showModal('Reset Groups?','This will reset all groups to the default roster. Custom names will be lost.',()=>{
+    saveGroupsToStorage(JSON.parse(JSON.stringify(GROUPS_DEF)));
+    renderGroups();
+    showToast('Groups reset to defaults');
+  });
+}
+
+/* ─── Management Office Addresses Panel ─── */
+function renderAddresses(){
+  const offices=loadMgmtOffices();
+  const el=document.getElementById('addrList');if(!el)return;
+  // Merge saved addresses with all known dev names from uploaded file
+  let savedDevNames=[];
+  try{const s=localStorage.getItem(DEVNAMES_KEY);if(s)savedDevNames=JSON.parse(s);}catch(e){}
+  const allDevs=[...new Set([...savedDevNames,...Object.keys(offices)])].sort();
+  if(!allDevs.length){el.innerHTML='<p style="color:var(--muted)">Upload a data file first — development names will appear here automatically.</p>';return;}
+  const missing=allDevs.filter(d=>!offices[d]);
+  el.innerHTML=`
+    ${missing.length?`<div class="alert warn" style="margin-bottom:12px"><span>⚠️</span><div><strong>${missing.length} development${missing.length>1?'s':''} missing address.</strong> Fill them in below or use the form to add.</div></div>`:''}
+    <table style="width:100%;border-collapse:collapse;font-size:17px">
+    <thead><tr style="text-align:left;border-bottom:2px solid var(--border)">
+      <th style="padding:8px 12px">Development</th>
+      <th style="padding:8px 12px">Management Office Address</th>
+      <th style="padding:8px 4px;width:60px"></th>
+    </tr></thead>
+    <tbody>${allDevs.map(dev=>{
+      const addr=offices[dev]||'';
+      return`<tr style="border-bottom:1px solid var(--border)">
+        <td style="padding:8px 12px;font-weight:500">${dev}</td>
+        <td style="padding:4px 8px">
+          <input value="${addr.replace(/"/g,'&quot;')}" placeholder="Enter management office address…"
+            onchange="saveInlineAddress(${JSON.stringify(dev)},this.value)"
+            style="width:100%;padding:6px 10px;border:1.5px solid ${addr?'var(--border)':'var(--orange)'};border-radius:6px;font-size:14px;background:var(--pale);color:var(--text)">
+        </td>
+        <td style="padding:8px 4px">${addr?`<button onclick="deleteAddress(${JSON.stringify(dev)})"
+          style="background:none;border:1px solid var(--border);border-radius:4px;color:var(--muted);cursor:pointer;padding:2px 8px;font-size:14px">✕</button>`:''}
+        </td>
+      </tr>`;
+    }).join('')}
+    </tbody></table>`;
+}
+function saveInlineAddress(dev,addr){
+  addr=(addr||'').trim();
+  const offices=loadMgmtOffices();
+  if(addr)offices[dev]=addr;
+  else delete offices[dev];
+  saveMgmtOfficesLocal(offices);
+  saveMgmtOfficesToFirestore(offices);
+  renderAddresses();
+  if(addr)showToast('Address saved ✓');
+}
+function saveOneAddress(){
+  const dev=(document.getElementById('addrDevName').value||'').trim();
+  const addr=(document.getElementById('addrOffice').value||'').trim();
+  if(!dev||!addr){showToast('Enter both development name and address');return;}
+  const offices=loadMgmtOffices();
+  offices[dev]=addr;
+  saveMgmtOfficesLocal(offices);
+  saveMgmtOfficesToFirestore(offices);
+  document.getElementById('addrDevName').value='';
+  document.getElementById('addrOffice').value='';
+  renderAddresses();
+  showToast('Address saved ✓');
+}
+function deleteAddress(dev){
+  showModal(`Remove address for ${dev}?`,'This only removes it from your saved list.',()=>{
+    const saved=JSON.parse(localStorage.getItem(MGMT_KEY)||'{}');
+    delete saved[dev];
+    saveMgmtOfficesLocal(saved);
+    saveMgmtOfficesToFirestore(saved);
+    renderAddresses();
+    showToast('Address removed');
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   ATTENDANCE & RE-QUEUE
+═══════════════════════════════════════════════ */
+let ATTENDANCE_KEY='doorknock_attendance_v1';
+let REQUEUE_KEY='doorknock_requeue_v1';
+let SPEC_KEYS_KEY='doorknock_spec_keys_v1';
+let ATT_META_KEY='doorknock_att_meta_v1';
+
+function loadAttendance(){try{const s=localStorage.getItem(ATTENDANCE_KEY);return s?JSON.parse(s):{};}catch(e){return{};}}
+function saveAttendanceLocal(data){try{localStorage.setItem(ATTENDANCE_KEY,JSON.stringify(data));}catch(e){}}
+function loadRequeuePool(){try{const s=localStorage.getItem(REQUEUE_KEY);return s?JSON.parse(s):[];}catch(e){return[];}}
+function saveRequeuePoolLocal(pool){try{localStorage.setItem(REQUEUE_KEY,JSON.stringify(pool));}catch(e){}}
+function clearRequeuePool(){saveRequeuePoolLocal([]);}
+function saveSpecDayKeysLocal(weekNum,data){
+  try{const all=JSON.parse(localStorage.getItem(SPEC_KEYS_KEY)||'{}');all[weekNum]=data;localStorage.setItem(SPEC_KEYS_KEY,JSON.stringify(all));}catch(e){}
+}
+function loadSpecDayKeys(weekNum){
+  try{const all=JSON.parse(localStorage.getItem(SPEC_KEYS_KEY)||'{}');return all[weekNum]||null;}catch(e){return null;}
+}
+function saveAttendanceWeekMeta(weekNum,meta){
+  try{const all=JSON.parse(localStorage.getItem(ATT_META_KEY)||'{}');all[weekNum]=meta;localStorage.setItem(ATT_META_KEY,JSON.stringify(all));}catch(e){}
+}
+function loadAttendanceMeta(){try{return JSON.parse(localStorage.getItem(ATT_META_KEY)||'{}');}catch(e){return{};}}
+
+// Log one specialist's attendance for a day
+function logAttendanceEntry(weekNum,dayIdx,specialist,status,unitsCompleted){
+  const cap=75;
+  const unitsMissed=status==='absent'?cap:Math.max(0,cap-unitsCompleted);
+  const att=loadAttendance();
+  const key=`${weekNum}_${dayIdx}`;
+  if(!att[key])att[key]={weekNum,dayIdx,reviewed:false,entries:{}};
+  att[key].entries[specialist]={status,unitsCompleted:status==='absent'?0:unitsCompleted,unitsMissed};
+  // If any absences/partial, add missed units to re-queue pool
+  if(unitsMissed>0){
+    const sdk=loadSpecDayKeys(weekNum);
+    const specKeys=(sdk&&sdk[dayIdx]&&sdk[dayIdx][specialist])||[];
+    // Take the last unitsMissed keys (units they didn't reach)
+    const missed=specKeys.slice(-unitsMissed);
+    if(missed.length){
+      const pool=new Set(loadRequeuePool());
+      missed.forEach(k=>pool.add(k));
+      saveRequeuePoolLocal([...pool]);
+    }
+  }
+  saveAttendanceLocal(att);
+  return unitsMissed;
+}
+// Mark all specialists complete for a day (no missed units)
+function markDayAllComplete(weekNum,dayIdx){
+  const att=loadAttendance();
+  const key=`${weekNum}_${dayIdx}`;
+  if(!att[key])att[key]={weekNum,dayIdx,reviewed:false,entries:{}};
+  att[key].reviewed=true;
+  // Remove any previously logged absences for this day from the pool
+  const sdk=loadSpecDayKeys(weekNum);
+  if(sdk&&sdk[dayIdx]){
+    const allDayKeys=new Set(Object.values(sdk[dayIdx]).flat());
+    const pool=loadRequeuePool().filter(k=>!allDayKeys.has(k));
+    saveRequeuePoolLocal(pool);
+  }
+  // Clear entries — everyone complete
+  att[key].entries={};
+  saveAttendanceLocal(att);
+}
+function markDayReviewed(weekNum,dayIdx){
+  const att=loadAttendance();
+  const key=`${weekNum}_${dayIdx}`;
+  if(!att[key])att[key]={weekNum,dayIdx,reviewed:true,entries:{}};
+  else att[key].reviewed=true;
+  saveAttendanceLocal(att);
+}
+
+// Returns array of {weekNum, dayIdx, date, label} for unreviewed past days
+function getUnreviewedDays(){
+  const meta=loadAttendanceMeta();
+  const att=loadAttendance();
+  const today=new Date();today.setHours(0,0,0,0);
+  const unreviewed=[];
+  Object.entries(meta).forEach(([wn,m])=>{
+    (m.weekDates||[]).forEach((wd,di)=>{
+      const d=new Date(wd.full);d.setHours(0,0,0,0);
+      if(d<today){
+        const key=`${wn}_${di}`;
+        if(!att[key]||!att[key].reviewed){
+          unreviewed.push({weekNum:+wn,dayIdx:di,date:wd.full,label:`${wd.dayName} ${wd.mmdd} (Week ${wn})`});
+        }
+      }
+    });
+  });
+  return unreviewed;
+}
+
+function checkAttendanceAlerts(){
+  const unreviewed=getUnreviewedDays();
+  const badge=document.getElementById('attendanceBadge');
+  if(badge)badge.style.display=unreviewed.length?'inline-block':'none';
+  const dashEl=document.getElementById('dashAlerts');
+  if(!dashEl)return;
+  if(!unreviewed.length){dashEl.innerHTML='';return;}
+  const days=unreviewed.slice(0,3).map(u=>`<strong>${u.label}</strong>`).join(', ');
+  const more=unreviewed.length>3?` (+${unreviewed.length-3} more)`:'';
+  dashEl.innerHTML=`<div class="alert warn" style="margin-bottom:16px;cursor:pointer" onclick="nav('attendance')">
+    <span style="font-size:18px">⚠️</span>
+    <div>
+      <strong>Attendance not reviewed:</strong> ${days}${more}<br>
+      <span style="font-size:13px">Log any absences or incomplete units before generating next week — or mark all complete. Also check that all specialists submitted their Google Forms.
+      <strong style="color:var(--orange)">Click to open Attendance →</strong></span>
+    </div>
+  </div>`;
+}
+
+function renderAttendance(){
+  const content=document.getElementById('attendanceContent');
+  const alertBanner=document.getElementById('attendanceAlertBanner');
+  if(!content)return;
+  const meta=loadAttendanceMeta();
+  const att=loadAttendance();
+  const weeks=Object.keys(meta).map(Number).sort((a,b)=>b-a);
+  if(!weeks.length){
+    content.innerHTML=`<div class="empty"><span class="empty-icon">📋</span>
+      <div class="empty-title">No weeks generated yet</div>
+      <div class="empty-desc">Generate a schedule first, then come back here to log attendance.</div></div>`;
+    if(alertBanner)alertBanner.innerHTML='';
+    return;
+  }
+  const requeue=loadRequeuePool();
+  if(alertBanner&&requeue.length){
+    alertBanner.innerHTML=`<div class="alert warn" style="margin-bottom:16px">
+      <span>📥</span><div><strong>${requeue.length} units re-queued</strong> — they will be assigned first in the next generation.</div></div>`;
+  } else if(alertBanner){alertBanner.innerHTML='';}
+
+  const today=new Date();today.setHours(0,0,0,0);
+  content.innerHTML=weeks.map(wn=>{
+    const m=meta[wn];
+    const daysHtml=(m.weekDates||[]).map((wd,di)=>{
+      const d=new Date(wd.full);d.setHours(0,0,0,0);
+      const isPast=d<today;
+      const key=`${wn}_${di}`;
+      const dayAtt=att[key]||{reviewed:false,entries:{}};
+      const missedEntries=Object.entries(dayAtt.entries||{}).filter(([,v])=>v.unitsMissed>0);
+      const statusIcon=dayAtt.reviewed?'✅':'⚪';
+      const statusColor=dayAtt.reviewed?'var(--gmid)':'var(--muted)';
+      const sdk=loadSpecDayKeys(wn);
+      // Fall back to all specialists across all groups if specDayKeys not available
+      const specialists=sdk&&sdk[di]?Object.keys(sdk[di])
+        :loadGroups().flatMap(g=>g.names||[]).filter(Boolean);
+      if(!isPast)return`<div style="padding:10px 0;border-bottom:1px solid var(--border);color:var(--muted);font-size:14px">
+        ${wd.dayName} ${wd.mmdd} — <em>upcoming</em></div>`;
+      return`<div style="padding:12px 0;border-bottom:1px solid var(--border)">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <div style="font-weight:700;font-size:15px">${statusIcon} ${wd.dayName} ${wd.mmdd}
+            ${missedEntries.length?`<span style="background:var(--olt);color:var(--orange);border-radius:99px;padding:2px 8px;font-size:12px;font-weight:600;margin-left:6px">${missedEntries.reduce((s,[,v])=>s+v.unitsMissed,0)} units re-queued</span>`:''}
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-ghost btn-sm" onclick="markDayAllComplete(${wn},${di});renderAttendance();checkAttendanceAlerts()">✅ All Complete</button>
+          </div>
+        </div>
+        ${specialists.length?`<div style="display:flex;flex-direction:column;gap:6px">
+          ${specialists.map(spec=>{
+            const entry=dayAtt.entries[spec]||{status:'complete',unitsCompleted:75};
+            const isAbsent=entry.status==='absent';
+            const isPartial=entry.status==='partial';
+            return`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px">
+              <span style="min-width:160px;font-weight:500">${spec}</span>
+              <button onclick="logAttendanceEntry(${wn},${di},${JSON.stringify(spec)},'complete',75);renderAttendance();checkAttendanceAlerts()"
+                style="padding:4px 10px;border-radius:6px;border:1.5px solid;cursor:pointer;font-size:13px;
+                background:${!isAbsent&&!isPartial?'var(--glt)':'var(--pale)'};
+                border-color:${!isAbsent&&!isPartial?'var(--gmid)':'var(--border)'};
+                color:${!isAbsent&&!isPartial?'var(--green)':'var(--muted)'}">✓ Complete</button>
+              <button onclick="logAttendanceEntry(${wn},${di},${JSON.stringify(spec)},'absent',0);markDayReviewed(${wn},${di});renderAttendance();checkAttendanceAlerts()"
+                style="padding:4px 10px;border-radius:6px;border:1.5px solid;cursor:pointer;font-size:13px;
+                background:${isAbsent?'var(--rlt)':'var(--pale)'};
+                border-color:${isAbsent?'var(--red)':'var(--border)'};
+                color:${isAbsent?'var(--red)':'var(--muted)'}">✗ Absent</button>
+              <div style="display:flex;align-items:center;gap:4px">
+                <input type="number" min="0" max="74" placeholder="units done"
+                  id="partial_${wn}_${di}_${spec.replace(/\s/g,'_')}"
+                  value="${isPartial?entry.unitsCompleted:''}"
+                  style="width:90px;padding:4px 8px;border:1.5px solid var(--border);border-radius:6px;font-size:13px;background:var(--pale)">
+                <button onclick="(function(){const v=+document.getElementById('partial_${wn}_${di}_${spec.replace(/\s/g,'_')}').value;if(!v||v>=75){showToast('Enter units completed (1–74)');return;}logAttendanceEntry(${wn},${di},${JSON.stringify(spec)},'partial',v);markDayReviewed(${wn},${di});renderAttendance();checkAttendanceAlerts();})()"
+                  style="padding:4px 10px;border-radius:6px;border:1.5px solid;cursor:pointer;font-size:13px;
+                  background:${isPartial?'var(--ylt)':'var(--pale)'};
+                  border-color:${isPartial?'var(--yellow)':'var(--border)'};
+                  color:${isPartial?'var(--yellow)':'var(--muted)'}">⚡ Partial</button>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>`:'<div style="font-size:13px;color:var(--muted)">No specialist data — generate a new schedule for this feature to work.</div>'}
+      </div>`;
+    }).join('');
+    const allReviewed=(m.weekDates||[]).every((_,di)=>{
+      const d=new Date((m.weekDates[di]||{}).full);d.setHours(0,0,0,0);
+      return d>=today||(att[`${wn}_${di}`]||{}).reviewed;
+    });
+    return`<div class="card" style="margin-bottom:14px">
+      <div class="card-header">
+        <div>
+          <div class="card-title">${allReviewed?'✅ ':'⚠️ '}Week ${wn} — ${m.weekLabel||''}</div>
+          <div class="card-sub">${allReviewed?'All attendance reviewed':'Attendance pending for some days'}</div>
+        </div>
+      </div>
+      ${daysHtml}
+    </div>`;
+  }).join('');
+}
+
+/* ─── Email Config ─── */
+const EMAIL_KEY='doorknock_email_v1';
+const EMAIL_DEFAULTS='rjoshi@melissajohnsonassociates.com\njcohen@melissajohnsonassociates.com\ndjohnson@melissajohnsonassociates.com';
+function loadEmailConfig(){
+  try{const s=localStorage.getItem(EMAIL_KEY);return s?JSON.parse(s):{recipients:EMAIL_DEFAULTS};}
+  catch(e){return{recipients:EMAIL_DEFAULTS};}
+}
+function saveEmailConfig(){
+  const val=(document.getElementById('emailRecipientsInput').value||'').trim();
+  if(!val){showToast('Enter at least one email address');return;}
+  localStorage.setItem(EMAIL_KEY,JSON.stringify({recipients:val}));
+  const st=document.getElementById('emailConfigStatus');
+  if(st){st.textContent='Saved ✓';setTimeout(()=>{st.textContent='';},3000);}
+  showToast('Email recipients saved ✓');
+}
+function refreshEmailSetupUI(){
+  const el=document.getElementById('emailRecipientsInput');
+  if(el)el.value=loadEmailConfig().recipients;
+}
+async function shortenUrl(url){
+  try{
+    const r=await fetch(`https://is.gd/create.php?format=json&url=${encodeURIComponent(url)}`);
+    const j=await r.json();
+    return j.shorturl||url;
+  }catch(e){return url;}
+}
+async function draftEmail(linksMap,weekDates,groups){
+  const btn=document.getElementById('draftEmailBtn');
+  if(btn){btn.disabled=true;btn.textContent='Shortening links…';}
+  const entries=Object.values(linksMap);
+  // Use shortUrl from Apps Script if available; otherwise shorten in browser as fallback
+  await Promise.all(entries.map(async l=>{
+    if(!l.shortUrl||l.shortUrl===l.url)l.shortUrl=await shortenUrl(l.url);
+  }));
+  // Build email
+  const firstDate=weekDates[0];
+  const d=new Date(firstDate.full);
+  const mm=String(d.getMonth()+1).padStart(2,'0');
+  const dd=String(d.getDate()).padStart(2,'0');
+  const yyyy=d.getFullYear();
+  const subject=`NYCHA Assignments ${mm}.${dd}.${yyyy}`;
+  const recipients=loadEmailConfig().recipients
+    .split('\n').map(s=>s.trim()).filter(Boolean);
+  let body='';
+  weekDates.forEach(wd=>{
+    const dayEntries=entries.filter(l=>l.day===wd.dayName);
+    if(!dayEntries.length)return;
+    body+=`${wd.full.toUpperCase()}\n${'─'.repeat(40)}\n\n`;
+    dayEntries.forEach(l=>{
+      const grp=groups.find(g=>g.id===l.group)||{specialists:[]};
+      body+=`Group ${l.group}\n`;
+      body+=`Members: ${grp.specialists.join(', ')}\n`;
+      body+=`Form: ${l.shortUrl}\n`;
+      // Developments for this group+day from results
+      if(results){
+        const gi=results.groups.findIndex(g=>g.id===l.group);
+        const di=weekDates.findIndex(w=>w.dayName===wd.dayName);
+        const mo=loadMgmtOffices();
+        const devs=[...new Set((results.schedules[gi]?.[di]||[]).map(r=>r['Development Name']))];
+        if(devs.length){
+          body+=`Developments:\n`;
+          devs.forEach(dev=>{
+            const addr=mo[dev]||'(address not on file)';
+            body+=`  • ${dev} — ${addr}\n`;
+          });
+        }
+      }
+      body+='\n';
+    });
+    body+='\n';
+  });
+  // Show in UI
+  const container=document.getElementById('emailDraftContainer');
+  if(container){
+    const mailtoBody=encodeURIComponent(body);
+    const mailtoTo=recipients.map(encodeURIComponent).join(',');
+    const mailtoSubject=encodeURIComponent(subject);
+    const mailtoUrl=`mailto:${mailtoTo}?subject=${mailtoSubject}&body=${mailtoBody}`;
+    container.innerHTML=`
+      <div style="border:1px solid var(--border);border-radius:8px;padding:16px;margin-top:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="font-weight:700;font-size:16px;color:var(--navy2)">✉️ Email Draft Ready</div>
+            <div style="font-size:13px;color:var(--muted);margin-top:2px">To: ${recipients.join(', ')}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('emailBodyPre').textContent).then(()=>showToast('Email body copied ✓'))">📋 Copy Body</button>
+            <a href="${mailtoUrl}" class="btn btn-primary btn-sm" style="text-decoration:none">✉️ Open in Mail App</a>
+          </div>
+        </div>
+        <div style="font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px">Subject: ${subject}</div>
+        <pre id="emailBodyPre" style="background:var(--pale);border:1px solid var(--border);border-radius:6px;
+             padding:14px;font-size:13px;font-family:inherit;white-space:pre-wrap;line-height:1.7;
+             max-height:340px;overflow-y:auto;color:var(--text)">${body.replace(/</g,'&lt;')}</pre>
+      </div>`;
+  }
+  if(btn){btn.disabled=false;btn.textContent='✉️ Draft Email';}
+}
+
+/* ─── Google Forms Config ─── */
+const FORMS_KEY='doorknock_forms_v1';
+function loadFormsConfig(){
+  try{const s=localStorage.getItem(FORMS_KEY);return s?JSON.parse(s):{webAppUrl:'',folderId:''};}
+  catch(e){return{webAppUrl:'',folderId:''};}
+}
+function saveFormsConfig(){
+  const url=(document.getElementById('formsUrlInput').value||'').trim();
+  const fid=(document.getElementById('formsFolderInput').value||'').trim();
+  if(!url||!fid){showToast('Enter both the Web App URL and the folder ID');return;}
+  const cfg={webAppUrl:url,folderId:fid};
+  localStorage.setItem(FORMS_KEY,JSON.stringify(cfg));
+  saveFormsConfigToFirestore(cfg);
+  document.getElementById('formsConfigStatus').textContent='Saved ✓';
+  setTimeout(()=>{const el=document.getElementById('formsConfigStatus');if(el)el.textContent='';},3000);
+  showToast('Forms configuration saved ✓');
+}
+async function saveFormsConfigToFirestore(cfg){
+  if(!firebaseDb)return;
+  try{await firebaseDb.collection(COLL).doc('forms_config').set(cfg);}
+  catch(e){console.error('Forms config save:',e);}
+}
+async function loadFormsConfigFromFirestore(){
+  if(!firebaseDb)return null;
+  try{
+    const snap=await firebaseDb.collection(COLL).doc('forms_config').get();
+    return snap.exists?snap.data():null;
+  }catch(e){return null;}
+}
+function refreshFormsSetupUI(){
+  const cfg=loadFormsConfig();
+  const urlEl=document.getElementById('formsUrlInput');
+  const fidEl=document.getElementById('formsFolderInput');
+  if(urlEl&&cfg.webAppUrl)urlEl.value=cfg.webAppUrl;
+  if(fidEl&&cfg.folderId)fidEl.value=cfg.folderId;
+}
+
+async function createForms(){
+  if(!results){showToast('Generate a schedule first');return;}
+  const cfg=loadFormsConfig();
+  if(!cfg.webAppUrl){showToast('Set up the Apps Script Web App in Settings first');nav('settings');return;}
+  const btn=document.getElementById('createFormsBtn');
+  const status=document.getElementById('formsStatus');
+  btn.disabled=true;btn.textContent='Creating forms…';
+  status.innerHTML='<div style="color:var(--muted);font-size:15px">⏳ Sending schedule to Apps Script…</div>';
+  const{groups,schedules,weekDates}=results;
+  const mgmtOffices=loadMgmtOffices();
+  // Build lean payload (no Blobs)
+  const payload={
+    folderId:cfg.folderId,
+    weekNum:results.weekNum||1,
+    weekDates:weekDates.map(w=>({dayName:w.dayName,full:w.full,fileDate:w.fileDate,mmdd:w.mmdd})),
+    groups:groups.map(g=>({id:g.id,specialists:g.specialists})),
+    schedules:schedules.map(gs=>gs.map(day=>day.map(r=>({
+      'Development Name':r['Development Name'],
+      'Building':r['Building'],
+      'Address':r['Address'],
+      'Outreach Specialist':r['Outreach Specialist']
+    })))),
+    mgmtOffices
+  };
+  try{
+    const resp=await fetch(cfg.webAppUrl,{
+      method:'POST',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:'data='+encodeURIComponent(JSON.stringify(payload))
+    });
+    const json=await resp.json();
+    if(!json.success)throw new Error(json.error||'Script returned an error');
+    renderFormLinks(json.links,weekDates,groups);
+    btn.textContent='✅ Forms Created';
+  }catch(err){
+    status.innerHTML=`<div class="alert" style="background:var(--rlt);border:1px solid #fecaca;color:var(--red);border-radius:8px;padding:12px 16px;font-size:15px">
+      ❌ Error: ${err.message}<br><small style="opacity:.8">Check that the Web App URL is correct and the script is deployed as "Anyone" access.</small></div>`;
+    btn.disabled=false;btn.textContent='📝 Create Google Forms for This Week';
+  }
+}
+function renderFormLinks(links,weekDates,groups){
+  const status=document.getElementById('formsStatus');
+  if(!status)return;
+  const byDay={};
+  Object.values(links).forEach(l=>{
+    if(!byDay[l.day])byDay[l.day]=[];
+    byDay[l.day].push(l);
+  });
+  const rows=weekDates.map(wd=>{
+    const dayLinks=byDay[wd.dayName]||[];
+    if(!dayLinks.length)return'';
+    const formHtml=dayLinks.map(l=>
+      `<a href="${l.url}" target="_blank" rel="noopener"
+        style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;background:var(--pale);
+               border:1px solid var(--border);border-radius:6px;font-size:14px;color:var(--blue);
+               text-decoration:none;margin:3px">
+        📝 Group ${l.group}
+      </a>`
+    ).join('');
+    return`<div style="margin-bottom:12px">
+      <div style="font-weight:700;font-size:15px;margin-bottom:6px">${wd.dayName} ${wd.mmdd}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px">${formHtml}</div>
+    </div>`;
+  }).join('');
+  // Store links on window for draftEmail to reference
+  window._lastFormLinks=links;
+  status.innerHTML=`<div style="border:1px solid var(--border);border-radius:8px;padding:16px;margin-top:4px">
+    <div style="font-weight:700;font-size:16px;margin-bottom:12px;color:var(--navy2)">✅ Forms created in team Drive</div>
+    ${rows}
+    <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <button id="draftEmailBtn" class="btn btn-primary btn-sm"
+        onclick="draftEmail(window._lastFormLinks,results.weekDates,results.groups)">
+        ✉️ Draft Email
+      </button>
+      <span style="font-size:13px;color:var(--muted)">Builds a summary email with shortened form links for all groups</span>
+    </div>
+    <div id="emailDraftContainer"></div>
+  </div>`;
+}
+
+function downloadAppsScript(){
+  const script=buildAppsScriptCode();
+  const blob=new Blob([script],{type:'text/plain'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='NYCHA_Forms_Script.gs';
+  a.click();
+}
+function buildAppsScriptCode(){
+  return `// NYCHA Outreach Services — Google Forms Creator
+// Deploy as Web App: Execute as "Me", Who has access "Anyone"
+// Anyone on your team can then trigger form creation from the dashboard.
+
+function doPost(e) {
+  try {
+    var data = JSON.parse(e.parameter.data || e.postData.contents);
+    var links = createOutreachForms(data);
+    return ContentService
+      .createTextOutput(JSON.stringify({ success: true, links: links }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ success: false, error: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+// Allow CORS preflight
+function doGet(e) {
+  return ContentService
+    .createTextOutput(JSON.stringify({ status: 'NYCHA Forms Script is running' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function createOutreachForms(data) {
+  var parentFolder = DriveApp.getFolderById(data.folderId);
+  var firstDate = new Date(data.weekDates[0].full);
+  var monthName = Utilities.formatDate(firstDate, 'America/New_York', 'MMMM yyyy');
+  var monthFolder = getOrCreateFolder(parentFolder, monthName);
+  var dateLabel = Utilities.formatDate(firstDate, 'America/New_York', 'MM.dd.yyyy');
+
+  // Week folder: "Week 1 (7/6 – 7/10)"
+  var firstMmdd = data.weekDates[0].mmdd;
+  var lastMmdd = data.weekDates[data.weekDates.length - 1].mmdd;
+  var weekLabel = 'Week ' + (data.weekNum || 1) + ' (' + firstMmdd + ' – ' + lastMmdd + ')';
+  var weekFolder = getOrCreateFolder(monthFolder, weekLabel);
+
+  var links = {};
+
+  data.groups.forEach(function(group, gi) {
+    data.weekDates.forEach(function(wd, di) {
+      var dayRows = data.schedules[gi][di];
+      if (!dayRows || !dayRows.length) return;
+
+      // Form title: "06.17.2026 Group A"
+      var d = new Date(wd.full);
+      var mm = ('0' + (d.getMonth() + 1)).slice(-2);
+      var dd2 = ('0' + d.getDate()).slice(-2);
+      var formTitle = mm + '.' + dd2 + '.' + d.getFullYear() + ' Group ' + group.id;
+
+      var form = FormApp.create(formTitle);
+      DriveApp.getFileById(form.getId()).moveTo(weekFolder);
+      form.setTitle('Healthy Homes - NYCHA Annual Notices');
+      form.setDescription(
+        'Please follow the sequence provided, as it mirrors the NYCHA portal. ' +
+        'ALL THE UNITS LISTED ARE IN THE NYCHA PORTAL. ' +
+        'Note that multiple buildings may fall under a single address. ' +
+        'You can view the full address of each unit by clicking on the respective unit in the portal. ' +
+        'Reach out if you have any questions.'
+      );
+      form.setCollectEmail(false);
+      form.setShowLinkToRespondAgain(false);
+
+      // Section: Date + group members + meeting point
+      var firstDevToday = dayRows[0] ? dayRows[0]['Development Name'] : '';
+      var meetingAddr = (data.mgmtOffices && firstDevToday && data.mgmtOffices[firstDevToday])
+        ? 'Meet at: ' + data.mgmtOffices[firstDevToday]
+        : '';
+      form.addSectionHeaderItem()
+        .setTitle(wd.full + ' — Group ' + group.id)
+        .setHelpText(
+          'Outreach Specialists: ' + group.specialists.join(', ') +
+          (meetingAddr ? '\\n' + meetingAddr : '')
+        );
+
+      // Section: Developments today + management office addresses
+      var devsToday = [];
+      var seenDevs = {};
+      dayRows.forEach(function(r) {
+        if (!seenDevs[r['Development Name']]) {
+          seenDevs[r['Development Name']] = true;
+          devsToday.push(r['Development Name']);
+        }
+      });
+      var devLines = devsToday.map(function(dev) {
+        var addr = (data.mgmtOffices && data.mgmtOffices[dev]) || '(address not on file)';
+        return dev + ' — ' + addr;
+      }).join('\\n');
+      form.addSectionHeaderItem()
+        .setTitle('Developments Today')
+        .setHelpText(devLines);
+
+      // Per specialist: section header + checkbox list of units
+      var perSpec = {};
+      var specOrder = [];
+      dayRows.forEach(function(r) {
+        var spec = r['Outreach Specialist'];
+        if (!perSpec[spec]) { perSpec[spec] = []; specOrder.push(spec); }
+        perSpec[spec].push(r['Building'] + ' — ' + r['Address']);
+      });
+
+      specOrder.forEach(function(spec) {
+        form.addSectionHeaderItem().setTitle(spec);
+        var cb = form.addCheckboxItem();
+        cb.setTitle('Units completed by ' + spec + ' (' + perSpec[spec].length + ' total)');
+        cb.setChoiceValues(perSpec[spec]);
+      });
+
+      var publishedUrl = form.getPublishedUrl();
+      var key = wd.dayName + '_Group' + group.id;
+      links[key] = {
+        name: formTitle,
+        url: publishedUrl,
+        shortUrl: shortenUrl(publishedUrl),
+        editUrl: form.getEditUrl(),
+        day: wd.dayName,
+        group: group.id,
+        date: wd.full
+      };
+    });
+  });
+
+  return links;
+}
+
+function getOrCreateFolder(parent, name) {
+  var iter = parent.getFoldersByName(name);
+  return iter.hasNext() ? iter.next() : parent.createFolder(name);
+}
+
+function shortenUrl(longUrl) {
+  try {
+    var response = UrlFetchApp.fetch('https://is.gd/create.php?format=json&url=' + encodeURIComponent(longUrl));
+    var json = JSON.parse(response.getContentText());
+    return json.shorturl || longUrl;
+  } catch(e) {
+    return longUrl;
+  }
+}
+`;
+}
+
+/* ─── NEW Google Forms (separate account) ─── */
+const NEW_FORMS_KEY='doorknock_new_forms_v1';
+const NEW_FORMS_DEFAULT={webAppUrl:'https://script.google.com/macros/s/AKfycbyWAOQeWrQKkeFnlFhSVN_PslR7xLkp4_d3I0tqqDliaRluXF-xXKv7EwpebfgnmOUV/exec',folderId:'1mMvEO5hXo8MgG3Ews1d7GGEVaEPv7YVB'};
+function loadNewFormsConfig(){
+  try{const s=localStorage.getItem(NEW_FORMS_KEY);return s?JSON.parse(s):NEW_FORMS_DEFAULT;}
+  catch(e){return NEW_FORMS_DEFAULT;}
+}
+function saveNewFormsConfig(){
+  const url=(document.getElementById('newFormsUrlInput').value||'').trim();
+  const fid=(document.getElementById('newFormsFolderInput').value||'').trim();
+  if(!url){showToast('Please paste the Web App URL first');return;}
+  const cfg={webAppUrl:url,folderId:fid};
+  localStorage.setItem(NEW_FORMS_KEY,JSON.stringify(cfg));
+  saveNewFormsConfigToFirestore(cfg);
+  document.getElementById('newFormsConfigStatus').textContent='Saved ✓';
+  setTimeout(()=>{const el=document.getElementById('newFormsConfigStatus');if(el)el.textContent='';},3000);
+  showToast('NEW Forms configuration saved ✓');
+  renderNewFormsCreateSection();
+}
+async function saveNewFormsConfigToFirestore(cfg){
+  if(!firebaseDb)return;
+  try{await firebaseDb.collection(COLL).doc('new_forms_config').set(cfg);}
+  catch(e){console.error('New forms config save:',e);}
+}
+async function loadNewFormsConfigFromFirestore(){
+  if(!firebaseDb)return null;
+  try{
+    const snap=await firebaseDb.collection(COLL).doc('new_forms_config').get();
+    return snap.exists?snap.data():null;
+  }catch(e){return null;}
+}
+function refreshNewFormsSetupUI(){
+  const cfg=loadNewFormsConfig();
+  const urlEl=document.getElementById('newFormsUrlInput');
+  const fidEl=document.getElementById('newFormsFolderInput');
+  if(urlEl&&cfg.webAppUrl)urlEl.value=cfg.webAppUrl;
+  if(fidEl&&cfg.folderId)fidEl.value=cfg.folderId;
+}
+function renderNewFormsCreateSection(){
+  const el=document.getElementById('newFormsCreateSection');
+  if(!el)return;
+  const cfg=loadNewFormsConfig();
+  if(!cfg.webAppUrl){
+    el.innerHTML=`<div class="alert info">⚙️ Complete the setup above (paste your Web App URL and Save), then come back here.</div>`;
+    return;
+  }
+  if(!results){
+    el.innerHTML=`<div class="alert info">📅 Generate a schedule first in the <strong>New Week</strong> tab, then come back here to create forms.</div>`;
+    return;
+  }
+  el.innerHTML=`<button class="btn btn-primary" onclick="createNewForms()" id="createNewFormsBtn">
+    📝 Create Google Forms for This Week
+  </button>
+  <div id="newFormsStatus" style="margin-top:12px"></div>`;
+}
+async function createNewForms(){
+  if(!results){showToast('Generate a schedule first');return;}
+  const cfg=loadNewFormsConfig();
+  if(!cfg.webAppUrl){showToast('Set up the Apps Script Web App above first');return;}
+  const btn=document.getElementById('createNewFormsBtn');
+  const status=document.getElementById('newFormsStatus');
+  btn.disabled=true;btn.textContent='Creating forms…';
+  status.innerHTML='<div style="color:var(--muted);font-size:15px">⏳ Sending schedule to Apps Script…</div>';
+  const{groups,schedules,weekDates}=results;
+  const mgmtOffices=loadMgmtOffices();
+  const payload={
+    folderId:cfg.folderId,
+    weekNum:results.weekNum||1,
+    weekDates:weekDates.map(w=>({dayName:w.dayName,full:w.full,fileDate:w.fileDate,mmdd:w.mmdd})),
+    groups:groups.map(g=>({id:g.id,specialists:g.specialists})),
+    schedules:schedules.map(gs=>gs.map(day=>day.map(r=>({
+      'Development Name':r['Development Name'],
+      'Building':r['Building'],
+      'Address':r['Address'],
+      'Outreach Specialist':r['Outreach Specialist']
+    })))),
+    mgmtOffices
+  };
+  try{
+    const resp=await fetch(cfg.webAppUrl,{
+      method:'POST',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:'data='+encodeURIComponent(JSON.stringify(payload))
+    });
+    const json=await resp.json();
+    if(!json.success)throw new Error(json.error||'Script returned an error');
+    renderNewFormLinks(json.links,weekDates,groups);
+    btn.textContent='✅ Forms Created';
+  }catch(err){
+    status.innerHTML=`<div class="alert" style="background:var(--rlt);border:1px solid #fecaca;color:var(--red);border-radius:8px;padding:12px 16px;font-size:15px">
+      ❌ Error: ${err.message}<br><small style="opacity:.8">Check that the Web App URL is correct and the script is deployed as "Anyone" access.</small></div>`;
+    btn.disabled=false;btn.textContent='📝 Create Google Forms for This Week';
+  }
+}
+function renderNewFormLinks(links,weekDates,groups){
+  const status=document.getElementById('newFormsStatus');
+  if(!status)return;
+  const byDay={};
+  Object.values(links).forEach(l=>{
+    if(!byDay[l.day])byDay[l.day]=[];
+    byDay[l.day].push(l);
+  });
+  const rows=weekDates.map(wd=>{
+    const dayLinks=byDay[wd.dayName]||[];
+    if(!dayLinks.length)return'';
+    const formHtml=dayLinks.map(l=>
+      `<a href="${l.url}" target="_blank" rel="noopener"
+        style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;background:var(--pale);
+               border:1px solid var(--border);border-radius:6px;font-size:14px;color:var(--blue);
+               text-decoration:none;margin:3px">
+        📝 Group ${l.group}
+      </a>`
+    ).join('');
+    return`<div style="margin-bottom:12px">
+      <div style="font-weight:700;font-size:15px;margin-bottom:6px">${wd.dayName} ${wd.mmdd}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px">${formHtml}</div>
+    </div>`;
+  }).join('');
+  window._lastNewFormLinks=links;
+  status.innerHTML=`<div style="border:1px solid var(--border);border-radius:8px;padding:16px;margin-top:4px">
+    <div style="font-weight:700;font-size:16px;margin-bottom:12px;color:var(--navy2)">✅ Forms created in team Drive</div>
+    ${rows}
+    <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <button id="newDraftEmailBtn" class="btn btn-primary btn-sm"
+        onclick="draftEmail(window._lastNewFormLinks,results.weekDates,results.groups)">
+        ✉️ Draft Email
+      </button>
+      <span style="font-size:13px;color:var(--muted)">Builds a summary email with shortened form links for all groups</span>
+    </div>
+    <div id="newEmailDraftContainer"></div>
+  </div>`;
+}
+function downloadNewAppsScript(){
+  const script=buildAppsScriptCode();
+  const blob=new Blob([script],{type:'text/plain'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='NYCHA_Forms_Script_NEW.gs';
+  a.click();
+}
+
+/* ─── Past Schedules Panel ─── */
+function renderFiles(){
+  const el=document.getElementById('filesContent');
+  if(!el)return;
+  // Read history from localStorage cache
+  let hist=[];
+  try{
+    const raw=localStorage.getItem('doorknock_v2');
+    if(raw){
+      const mem=JSON.parse(raw);
+      hist=Object.entries(mem)
+        .filter(([k])=>k.startsWith('wk_'))
+        .map(([k,v])=>({key:k,...v}))
+        .sort((a,b)=>(b.ts||0)-(a.ts||0));
+    }
+  }catch(e){}
+  if(!hist.length){
+    el.innerHTML='<p style="color:var(--muted);font-size:16px;padding:8px 0">No schedules generated yet.</p>';
+    return;
+  }
+  el.innerHTML=hist.map(w=>{
+    const d=w.weekStart?new Date(w.weekStart+'T12:00:00'):null;
+    const label=d?`Week of ${MO[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`:(w.key||'Unknown week');
+    const groups=w.groups?w.groups.length:'-';
+    const units=w.totalUnits||'-';
+    const ts=w.ts?new Date(w.ts).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+    return `<div class="file-item" style="border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin-bottom:10px;background:var(--card)">
+      <div style="font-weight:600;font-size:17px;margin-bottom:4px">${label}</div>
+      <div style="font-size:15px;color:var(--muted)">${groups} group${groups!==1?'s':''} · ${units} units assigned${ts?' · Generated '+ts:''}</div>
+      <div style="font-size:14px;color:var(--muted);margin-top:6px;font-style:italic">Re-open the Schedule tab and generate this week again to re-download files.</div>
+    </div>`;
+  }).join('');
+}
+
+/* ─── Toast ─── */
+function showToast(msg){
+  let t=document.getElementById('toast');
+  if(!t){t=document.createElement('div');t.id='toast';
+    Object.assign(t.style,{position:'fixed',bottom:'24px',right:'24px',background:var_('--navy2'),color:'#fff',
+    padding:'10px 18px',borderRadius:'8px',fontSize:'13px',fontWeight:'600',zIndex:'9999',
+    transition:'opacity .3s',boxShadow:'0 4px 14px rgba(0,0,0,.3)'});document.body.appendChild(t);}
+  t.textContent=msg;t.style.opacity='1';
+  clearTimeout(t._to);t._to=setTimeout(()=>t.style.opacity='0',2200);
+}
+function var_(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+
+/* ═══════════════════════════════════════════════
+   FILE UPLOAD
+═══════════════════════════════════════════════ */
+function setupDrop(){
+  const dz=document.getElementById('dz'),fi=document.getElementById('fi');
+  dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('over')});
+  dz.addEventListener('dragleave',()=>dz.classList.remove('over'));
+  dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('over');loadFile(e.dataTransfer.files[0])});
+  fi.addEventListener('change',e=>loadFile(e.target.files[0]));
+}
+const COL_MAP_KEY='doorknock_col_map_v1';
+const REQUIRED_FIELDS=[
+  {key:'Development Name', label:'Development Name', hint:'e.g. Wilson Houses'},
+  {key:'Address Confirm',  label:'Unit Address',     hint:'e.g. 405 E 105th St'},
+  {key:'Building Revised', label:'Building #',       hint:'e.g. 1, 2A'},
+  {key:'Borough',          label:'Borough',          hint:'e.g. Manhattan'},
+];
+function loadColMap(){try{const s=localStorage.getItem(COL_MAP_KEY);return s?JSON.parse(s):{};}catch(e){return{};}}
+function saveColMap(m){try{localStorage.setItem(COL_MAP_KEY,JSON.stringify(m));}catch(e){}}
+
+let _fileColHeaders=[];
+
+function loadFile(file){
+  if(!file||!file.name.endsWith('.xlsx')){fstat('❌  Please upload an .xlsx file','err');return;}
+  wbName=file.name;
+  const r=new FileReader();
+  r.onload=e=>{
+    try{
+      wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
+      const dataSheetName=getDataSheetName(wb);
+      if(!dataSheetName){fstat(`❌  No usable sheet found.\nSheets: ${wb.SheetNames.join(', ')}`,'err');wb=null;return;}
+      // Get column headers from first row
+      const raw=XLSX.utils.sheet_to_json(wb.Sheets[dataSheetName],{defval:''});
+      if(!raw.length){fstat('❌  Sheet appears empty','err');wb=null;return;}
+      _fileColHeaders=Object.keys(raw[0]);
+      const savedMap=loadColMap();
+      // Check if saved mapping columns still exist in this file
+      const mapValid=REQUIRED_FIELDS.every(f=>savedMap[f.key]&&_fileColHeaders.includes(savedMap[f.key]));
+      if(mapValid){
+        processFileWithMap(file,raw,savedMap);
+      } else {
+        // Show mapping UI
+        showColMapUI(file,raw);
+      }
+    }catch(err){fstat(`❌  ${err.message}`,'err');wb=null;}
+  };
+  r.readAsArrayBuffer(file);
+}
+
+function showColMapUI(file,raw){
+  fstat(`📋  ${file.name} — map the columns below then click Confirm`,'warn');
+  const savedMap=loadColMap();
+  const grid=document.getElementById('colMapGrid');
+  grid.innerHTML=REQUIRED_FIELDS.map(f=>{
+    const opts=_fileColHeaders.map(h=>`<option value="${h}"${(savedMap[f.key]===h||h===f.key)?'selected':''}>${h}</option>`).join('');
+    return`<div>
+      <div style="font-size:12px;font-weight:600;color:var(--navy2);margin-bottom:4px">${f.label} <span style="color:var(--muted);font-weight:400">(${f.hint})</span></div>
+      <select id="cmap_${f.key.replace(/\s/g,'_')}"
+        style="width:100%;padding:7px 10px;border:1.5px solid var(--border);border-radius:6px;font-size:14px;background:var(--pale);color:var(--text)">
+        <option value="">— select column —</option>${opts}
+      </select>
+    </div>`;
+  }).join('');
+  document.getElementById('colMapPanel').style.display='block';
+  document.getElementById('colMapPanel')._pendingRaw=raw;
+  document.getElementById('colMapPanel')._pendingFile=file;
+}
+
+function applyColMapping(){
+  const map={};
+  let ok=true;
+  REQUIRED_FIELDS.forEach(f=>{
+    const val=document.getElementById(`cmap_${f.key.replace(/\s/g,'_')}`).value;
+    if(!val){showToast(`Select a column for "${f.label}"`);ok=false;}
+    else map[f.key]=val;
+  });
+  if(!ok)return;
+  saveColMap(map);
+  const panel=document.getElementById('colMapPanel');
+  const raw=panel._pendingRaw;
+  const file=panel._pendingFile;
+  panel.style.display='none';
+  processFileWithMap(file,raw,map);
+}
+
+function applyRowMap(r,map){
+  return{
+    'Development Name':(r[map['Development Name']]||'').toString().trim(),
+    'Address Confirm': (r[map['Address Confirm']] ||'').toString().trim(),
+    'Building Revised':(r[map['Building Revised']]||'').toString().trim(),
+    'Borough':         (r[map['Borough']]         ||'').toString().trim(),
+  };
+}
+
+function processFileWithMap(file,raw,map){
+  const rows=raw.map(r=>applyRowMap(r,map)).filter(r=>r['Development Name']&&r['Address Confirm']);
+  const assigned=getAssignedSet();
+  const addrIdx=buildAddrIndex(assigned);
+  const remaining=rows.filter(r=>!isAssigned(r['Development Name'],r['Address Confirm'],assigned,addrIdx)).length;
+  const devNames=[...new Set(rows.map(r=>r['Development Name']))].sort();
+  try{localStorage.setItem(DEVNAMES_KEY,JSON.stringify(devNames));}catch(e){}
+  const already=rows.length-remaining;
+  if(!remaining){
+    fstat(`⚠️  All ${rows.length.toLocaleString()} units have already been scheduled.\nUpload a file with new units or click "Start Over".`,'warn');
+    wb=null;return;
+  }
+  let msg=`✅  ${file.name}\n${rows.length.toLocaleString()} total units · ${devNames.length} developments`;
+  msg+=`\n${already.toLocaleString()} already scheduled (will be skipped) · ${remaining.toLocaleString()} ready to assign`;
+  fstat(msg,'ok');
+  document.getElementById('genBtn').disabled=false;
+  setStatus(true);
+}
+function fstat(msg,t){const el=document.getElementById('fstatus');el.textContent=msg;el.className=`fstatus ${t}`;}
+function normalizeKeyPart(s){
+  return(s||'').toString().toLowerCase().replace(/[^a-z0-9]/g,' ').replace(/\s+/g,' ').trim();
+}
+function addrFingerprint(addr){
+  // Extract only tokens that contain digits — "405 E 105th St Apt 1A" → "405 105th 1a"
+  // This matches across "E" vs "East", "St" vs "Street", "Apt" vs "Apartment" etc.
+  return normalizeKeyPart(addr).split(' ').filter(t=>/\d/.test(t)).join(' ');
+}
+function unitKey(dev,addr){
+  return`${normalizeKeyPart(dev)}|||${normalizeKeyPart(addr)}`;
+}
+function normalizeStoredKey(k){
+  const parts=(k||'').split('|||');
+  return`${normalizeKeyPart(parts[0])}|||${normalizeKeyPart(parts[1]||'')}`;
+}
+// Build a fuzzy index: normalized dev → Set of address fingerprints
+function buildAddrIndex(assignedSet){
+  const idx={};
+  for(const key of assignedSet){
+    const sep=key.indexOf('|||');if(sep<0)continue;
+    const dev=key.slice(0,sep),addr=key.slice(sep+3);
+    if(!idx[dev])idx[dev]=new Set();
+    const fp=addrFingerprint(addr);
+    if(fp)idx[dev].add(fp);
+  }
+  return idx;
+}
+function isAssigned(dev,addr,assignedSet,addrIdx){
+  if(assignedSet.has(unitKey(dev,addr)))return true;
+  // Fuzzy fallback: same dev + matching numeric address tokens
+  const nd=normalizeKeyPart(dev);
+  if(addrIdx[nd]){
+    const fp=addrFingerprint(addr);
+    if(fp&&addrIdx[nd].has(fp))return true;
+  }
+  return false;
+}
+function setStatus(on){
+  const s=document.getElementById('hdrStatus');
+  s.className='hdr-status'+(on?'':' idle');
+  s.title=on?'File loaded':'Idle';
+}
+
+/* ═══════════════════════════════════════════════
+   DATA PROCESSING
+═══════════════════════════════════════════════ */
+function getDataSheetName(wbk){
+  if(wbk.SheetNames.includes('Data'))return'Data';
+  // Accept any sheet whose name contains "Door Knock" or use the first sheet
+  const match=wbk.SheetNames.find(n=>n.toLowerCase().includes('door knock'));
+  return match||wbk.SheetNames[0];
+}
+function extractRows(wbk,assignedSet){
+  const map=loadColMap();
+  const addrIdx=buildAddrIndex(assignedSet);
+  return XLSX.utils.sheet_to_json(wbk.Sheets[getDataSheetName(wbk)]).map(r=>{
+    const mapped=applyRowMap(r,map);
+    const bo=mapped['Borough'];
+    const dv=mapped['Development Name'];
+    const bl=mapped['Building Revised'];
+    const ad=mapped['Address Confirm'];
+    if(!bo||!dv||!bl||!ad)return null;
+    if(isAssigned(dv,ad,assignedSet,addrIdx))return null;
+    const m=bl.match(/\d+/);
+    return{Borough:bo,Development:dv,Building:bl,Address:ad,BldgNum:m?+m[0]:0};
+  }).filter(Boolean);
+}
+function sortRows(rows,prioritySet){
+  return[...rows].sort((a,b)=>{
+    // Re-queued units always come first
+    const ap=prioritySet&&prioritySet.has(unitKey(a.Development,a.Address))?0:1;
+    const bp=prioritySet&&prioritySet.has(unitKey(b.Development,b.Address))?0:1;
+    if(ap!==bp)return ap-bp;
+    if(a.Development<b.Development)return -1;if(a.Development>b.Development)return 1;
+    if(b.BldgNum!==a.BldgNum)return b.BldgNum-a.BldgNum;
+    if(b.Address>a.Address)return 1;if(b.Address<a.Address)return -1;return 0;
+  });
+}
+function geoKey(addr){
+  const m=addr.match(/^(\d+)\s+(.+?)(?:\s+Apt\s|\s*$)/i);
+  return m?{street:m[2].toUpperCase().trim(),num:parseInt(m[1])||0}:{street:addr.toUpperCase(),num:0};
+}
+function buildDevMeta(rows){
+  const meta={};
+  rows.forEach(r=>{
+    if(!meta[r.Development])meta[r.Development]={borough:r.Borough,units:0,sc:{},sn:{}};
+    const m=meta[r.Development],k=geoKey(r.Address);
+    m.units++;m.sc[k.street]=(m.sc[k.street]||0)+1;
+    if(!m.sn[k.street])m.sn[k.street]=[];m.sn[k.street].push(k.num);
+  });
+  Object.values(meta).forEach(m=>{
+    const ms=Object.entries(m.sc).sort((a,b)=>b[1]-a[1])[0][0];
+    const nums=m.sn[ms];
+    m.mainStreet=ms;m.mainNum=Math.round(nums.reduce((s,n)=>s+n,0)/nums.length);
+    delete m.sc;delete m.sn;
+  });
+  return meta;
+}
+function assignDevsGeo(rows,groups,devMeta){
+  const numG=groups.length;
+  const totalCap=groups.reduce((s,g)=>s+g.capacity,0);
+  const avgDailyCap=totalCap/numG;
+  const total=rows.length;
+  const targets=groups.map(g=>Math.round((g.capacity/totalCap)*total));
+  // Sort devs by unit count descending — largest developments assigned first
+  const devsSorted=Object.keys(devMeta).sort((a,b)=>devMeta[b].units-devMeta[a].units);
+  const assigned=groups.map(()=>0);
+  // groupDevSlices[gi] = [{dev, start, end}]  (start/end are 0..1 fractions of that dev's sorted rows)
+  const groupDevSlices=groups.map(()=>[]);
+  devsSorted.forEach(dev=>{
+    const units=devMeta[dev].units;
+    // Co-locate groups at large developments: if dev has enough units to fill
+    // N group-days, assign N groups so they work the same dev on the same day
+    const groupsForDev=Math.min(numG,Math.max(1,Math.floor(units/avgDailyCap)));
+    if(groupsForDev>1){
+      // Pick the least-loaded groups
+      const sortedGis=[...Array(numG).keys()].sort((a,b)=>assigned[a]-assigned[b]);
+      const chosen=sortedGis.slice(0,groupsForDev);
+      const frac=1/groupsForDev;
+      chosen.forEach((gi,idx)=>{
+        groupDevSlices[gi].push({dev,start:idx*frac,end:(idx+1)*frac});
+        assigned[gi]+=Math.round(units*frac);
+      });
+    } else {
+      // Assign to one group — prefer least loaded that hasn't hit its target
+      const sortedGis=[...Array(numG).keys()].sort((a,b)=>assigned[a]-assigned[b]);
+      let gi=sortedGis[0];
+      for(const g of sortedGis){if(assigned[g]<targets[g]){gi=g;break;}}
+      groupDevSlices[gi].push({dev,start:0,end:1});
+      assigned[gi]+=units;
+    }
+  });
+  const groupDevs=groupDevSlices.map(sl=>[...new Set(sl.map(s=>s.dev))]);
+  return{groupDevs,assigned,groupDevSlices};
+}
+function buildSchedules(sorted,groups,groupDevs,groupDevSlices){
+  // Pre-build per-dev sorted row lists
+  const devRowsAll={};
+  sorted.forEach(r=>{
+    if(!devRowsAll[r.Development])devRowsAll[r.Development]=[];
+    devRowsAll[r.Development].push(r);
+  });
+  Object.values(devRowsAll).forEach(rows=>rows.sort((a,b)=>{
+    if(b.BldgNum!==a.BldgNum)return b.BldgNum-a.BldgNum;
+    if(a.Address>b.Address)return -1;if(a.Address<b.Address)return 1;return 0;
+  }));
+  return groups.map((group,gi)=>{
+    const slices=groupDevSlices
+      ?groupDevSlices[gi]
+      :groupDevs[gi].map(dev=>({dev,start:0,end:1}));
+    const ns=group.specialists.length||1,cap=group.capacity;
+    // Build this group's rows from slices (in assignment order)
+    const devOrder=[];const seen=new Set();const gRows=[];
+    slices.forEach(({dev,start,end})=>{
+      const all=devRowsAll[dev]||[];
+      const s=Math.floor(start*all.length),e=Math.ceil(end*all.length);
+      gRows.push(...all.slice(s,e));
+      if(!seen.has(dev)){seen.add(dev);devOrder.push(dev);}
+    });
+    // Rebuild per-dev row map for this group (already sliced)
+    const devRowsG={};
+    gRows.forEach(r=>{
+      if(!devRowsG[r.Development])devRowsG[r.Development]=[];
+      devRowsG[r.Development].push(r);
+    });
+    // Assign developments to days using greedy bin-packing:
+    // each dev goes to the day with the fewest units — stop when all days are full
+    const maxCap=group.maxCapacity||cap;
+    const dayBufs=Array.from({length:5},()=>[]);
+    const dayTotals=Array(5).fill(0);
+    const leastLoaded=()=>dayTotals.indexOf(Math.min(...dayTotals));
+    const weekFull=()=>dayTotals.every(t=>t>=maxCap);
+    devOrder.forEach(dev=>{
+      const rows=devRowsG[dev]||[];if(!rows.length)return;
+      if(weekFull())return; // all days at capacity — remaining devs go to next week
+      if(rows.length>maxCap){
+        // Dev bigger than one day — split across days until week is full
+        let rIdx=0;
+        while(rIdx<rows.length&&!weekFull()){
+          const di=leastLoaded();
+          const space=Math.min(maxCap-dayTotals[di],rows.length-rIdx);
+          if(space<=0)break;
+          dayBufs[di].push(...rows.slice(rIdx,rIdx+space));
+          dayTotals[di]+=space;
+          rIdx+=space;
+        }
+      } else {
+        // Assign whole dev to least loaded day that can still fit it
+        const di=dayTotals.reduce((best,t,i)=>t<dayTotals[best]?i:best,0);
+        if(dayTotals[di]+rows.length<=maxCap){
+          dayBufs[di].push(...rows);
+          dayTotals[di]+=rows.length;
+        } else {
+          // Dev doesn't fit whole — split it
+          let rIdx=0;
+          while(rIdx<rows.length&&!weekFull()){
+            const di2=leastLoaded();
+            const space=Math.min(maxCap-dayTotals[di2],rows.length-rIdx);
+            if(space<=0)break;
+            dayBufs[di2].push(...rows.slice(rIdx,rIdx+space));
+            dayTotals[di2]+=space;
+            rIdx+=space;
+          }
+        }
+      }
+    });
+    const days=dayBufs.filter(d=>d.length);
+    return days.map(chunk=>chunk.map((r,i)=>({
+      'Borough':r.Borough,'Development Name':r.Development,
+      'Address':r.Address,'Building':r.Building,
+      'Group':group.id,'Outreach Specialist':group.specialists[i%ns]
+    })));
+  });
+}
+function getWeekDates(s){
+  return Array.from({length:5},(_,i)=>{
+    const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+i);
+    const mo=MO[d.getMonth()],dt=d.getDate(),yr=d.getFullYear();
+    return{dayNum:i+1,dayName:DN[i],short:`${DN[i]} ${mo}/${dt}`,
+           full:`${DN[i]}, ${mo} ${dt} ${yr}`,fileDate:`${mo}${dt}_${yr}`,mmdd:`${d.getMonth()+1}/${dt}`};
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   EXCEL BUILDERS
+═══════════════════════════════════════════════ */
+function sc(ws,arr){ws['!cols']=arr.map(w=>({wch:w}));}
+function makeDayWB(di,groups,schedules,wd){
+  const mo=loadMgmtOffices();
+  const wbk=XLSX.utils.book_new();
+  groups.forEach((g,gi)=>{
+    const dayRows=schedules[gi][di]||[];
+    if(!dayRows.length)return;
+    const devsToday=[...new Set(dayRows.map(r=>r['Development Name']))];
+    // Header block
+    const header=[
+      [wd.full,'','Group '+g.id],
+      ['Outreach Specialists: '+g.specialists.join(', ')],
+      [],
+      ['DEVELOPMENT','MANAGEMENT OFFICE ADDRESS'],
+      ...devsToday.map(dev=>[dev, mo[dev]||'(not on file — search "[dev name] NYCHA" on google)']),
+      [],
+      ['Outreach Specialist','Building #','Unit Address']
+    ];
+    const dataRows=dayRows.map(r=>[r['Outreach Specialist'],r['Building'],r['Address']]);
+    const ws=XLSX.utils.aoa_to_sheet([...header,...dataRows]);
+    ws['!cols']=[{wch:24},{wch:14},{wch:60}];
+    XLSX.utils.book_append_sheet(wbk,ws,'Group '+g.id);
+  });
+  return wbk;
+}
+function makeMasterWB(devVisits){
+  const wbk=XLSX.utils.book_new();
+
+  const allDevs=Object.keys(devVisits).sort();
+  if(!allDevs.length){
+    const ws=XLSX.utils.json_to_sheet([{'Development Name':'No data yet'}]);
+    XLSX.utils.book_append_sheet(wbk,ws,'Master Schedule');
+    return wbk;
+  }
+
+  // One row per visit — grows downward, always 6 columns
+  const rows=[];
+  allDevs.forEach(dev=>{
+    const info=devVisits[dev];
+    const total=info.total||0;
+    let cumUnits=0;
+    info.visits.forEach((visit,i)=>{
+      cumUnits+=visit.units;
+      rows.push({
+        'Development Name':dev,
+        'Total Units':total,
+        'Visit #':i+1,
+        'Units Assigned':visit.units,
+        'Remaining':Math.max(0,total-cumUnits),
+        'Date':visit.date
+      });
+    });
+  });
+
+  const ws=XLSX.utils.json_to_sheet(rows);
+  sc(ws,[36,12,8,14,12,30]);
+  XLSX.utils.book_append_sheet(wbk,ws,'Master Schedule');
+  return wbk;
+}
+function wbBlob(wbk){
+  const buf=XLSX.write(wbk,{type:'array',bookType:'xlsx'});
+  return new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+
+/* ═══════════════════════════════════════════════
+   GENERATE
+═══════════════════════════════════════════════ */
+async function generate(){
+  if(!wb){alert('Upload a data file first.');return;}
+  const btn=document.getElementById('genBtn');
+  btn.disabled=true;
+  document.getElementById('progWrap').style.display='block';
+  const hdrStatus=document.getElementById('hdrStatus');
+  hdrStatus.className='hdr-status';hdrStatus.style.background='#f59e0b';
+  try{
+    prog(5,firebaseDb?'Syncing with cloud…':'Loading assigned history…');
+    await refreshMemFromCloud();
+    const assignedSet=getAssignedSet();
+    // Remove re-queued units so they get re-assigned this week (priority)
+    const requeuePool=loadRequeuePool();
+    const requeueSet=new Set(requeuePool);
+    requeuePool.forEach(k=>assignedSet.delete(k));
+    const allRaw=XLSX.utils.sheet_to_json(wb.Sheets[getDataSheetName(wb)]).filter(r=>r['Development Name']&&r['Address Confirm']);
+    const allTotal=allRaw.length;
+    prog(12,'Filtering out already-assigned units…');await sleep(30);
+    const raw=extractRows(wb,assignedSet);
+    if(!raw.length)throw new Error('No unassigned units left in this file.');
+    const skipped=assignedSet.size-requeuePool.length;
+    prog(20,`${raw.length.toLocaleString()} unassigned units found${skipped>0?' · '+skipped.toLocaleString()+' already assigned (skipped)':''} — sorting…`);await sleep(30);
+    const sorted=sortRows(raw,requeueSet);
+    prog(30,'Computing geographic centroids…');await sleep(30);
+    const devMeta=buildDevMeta(raw);
+    prog(42,'Assigning developments to groups geographically…');await sleep(30);
+    const groups=getGroups();
+    const{groupDevs,assigned,groupDevSlices}=assignDevsGeo(raw,groups,devMeta);
+    prog(52,'Building 5-day schedules…');await sleep(30);
+    const weekStart=document.getElementById('weekStart').value;
+    const weekDates=getWeekDates(weekStart);
+    const schedules=buildSchedules(sorted,groups,groupDevs,groupDevSlices);
+    prog(64,'Creating daily workbooks…');await sleep(30);
+    const dayBlobs=weekDates.map((_,di)=>wbBlob(makeDayWB(di,groups,schedules,weekDates[di])));
+
+    // ── Build dev visit history ──
+    // Total units per development from full file (including already assigned)
+    const allDevTotals={};
+    allRaw.forEach(r=>{
+      const dev=(r['Development Name']||'').toString().trim();
+      if(dev)allDevTotals[dev]=(allDevTotals[dev]||0)+1;
+    });
+    // This week: first scheduled date and unit count per dev
+    const thisWeekDevData={};
+    schedules.forEach((gs,gi)=>gs.forEach((day,di)=>day.forEach(r=>{
+      const dev=r['Development Name'];
+      if(!thisWeekDevData[dev])thisWeekDevData[dev]={units:0,date:weekDates[di].full};
+      thisWeekDevData[dev].units++;
+    })));
+    // Load existing visits and add this week's entries
+    const devVisits=loadDevVisits();
+    const devsUpdatedThisWeek=[];
+    Object.entries(thisWeekDevData).forEach(([dev,data])=>{
+      if(!devVisits[dev])devVisits[dev]={total:allDevTotals[dev]||0,visits:[]};
+      // update total in case it changed
+      if(allDevTotals[dev])devVisits[dev].total=allDevTotals[dev];
+      devVisits[dev].visits.push({units:data.units,date:data.date});
+      devsUpdatedThisWeek.push({dev,visitIdx:devVisits[dev].visits.length-1});
+    });
+    saveDevVisitsLocal(devVisits);
+
+    prog(80,'Creating master schedule…');await sleep(30);
+    const masterBlob=wbBlob(makeMasterWB(devVisits));
+
+    prog(92,firebaseDb?'Saving to cloud…':'Saving assignments to memory…');await sleep(30);
+    const newKeys=schedules.flatMap(gs=>gs.flatMap(day=>day.map(r=>unitKey(r['Development Name'],r['Address']))));
+    const thisWeekCount=newKeys.length;
+    const wd0=weekDates[0],wd4=weekDates[4];
+    const weekLabel=`${wd0.short}–${wd4.short}`;
+    const mem=loadMemory();
+    mem.assigned.push(...newKeys);
+    mem.totalUniverse=allTotal;
+    const weekNum=mem.history.length+1;
+    mem.history.push({label:weekLabel,count:thisWeekCount,keys:newKeys,ts:Date.now()});
+    saveMemory(mem);
+    // Build specialist→day→units map for attendance logging
+    const specDayKeys={};
+    schedules.forEach((gs,gi)=>gs.forEach((day,di)=>day.forEach(r=>{
+      const spec=r['Outreach Specialist'];
+      const k=unitKey(r['Development Name'],r['Address']);
+      if(!specDayKeys[di])specDayKeys[di]={};
+      if(!specDayKeys[di][spec])specDayKeys[di][spec]=[];
+      specDayKeys[di][spec].push(k);
+    })));
+    saveSpecDayKeysLocal(weekNum,specDayKeys);
+    // Also store week start date in attendance registry
+    saveAttendanceWeekMeta(weekNum,{weekStart,weekLabel,weekDates:weekDates.map(w=>({dayName:w.dayName,full:w.full,mmdd:w.mmdd}))});
+    // Clear re-queue pool — those units have now been re-assigned
+    clearRequeuePool();
+    // Save week doc (includes devs updated for undo support) and dev visits to cloud
+    await Promise.all([
+      saveWeekDoc(weekNum,newKeys,weekLabel,thisWeekCount,devsUpdatedThisWeek,weekStart,specDayKeys),
+      saveDevVisitsToFirestore(devVisits)
+    ]);
+    prog(100,'✅ Done! Files ready — memory updated.');
+    results={dayBlobs,masterBlob,groups,schedules,weekDates,devMeta,groupDevs,assigned,total:raw.length,allTotal,thisWeekCount,weekNum};
+    refreshDashboard();
+    document.getElementById('dlBadge').style.display='inline-flex';
+    hdrStatus.className='hdr-status';hdrStatus.style.background='';
+    const wb0=weekDates[0];
+    document.getElementById('hdrWeekBadge').textContent=`Last: ${weekLabel}`;
+    renderDownloads();
+    setTimeout(()=>nav('downloads'),600);
+  }catch(err){
+    prog(0,`❌  ${err.message}`);console.error(err);
+    hdrStatus.className='hdr-status idle';hdrStatus.style.background='';
+  }
+  btn.disabled=false;
+}
+
+/* ═══════════════════════════════════════════════
+   DOWNLOADS RENDER
+═══════════════════════════════════════════════ */
+function renderDownloads(){
+  const dc=document.getElementById('dlContent');
+  if(!results){
+    dc.innerHTML=`<div class="empty">
+      <span class="empty-icon">📥</span>
+      <div class="empty-title">No files generated yet</div>
+      <div class="empty-desc">Go to <strong>New Week</strong> and generate a schedule first.</div>
+      <button class="btn btn-primary" style="margin-top:18px" onclick="nav('generate')">Generate Week →</button></div>`;
+    return;
+  }
+  const{groups,schedules,weekDates,devMeta,groupDevs,allTotal,thisWeekCount}=results;
+  const mem=loadMemory();
+  const tag=getDateTag();
+  const devsActive=new Set(schedules.flatMap(gs=>gs.flatMap(d=>d.map(r=>r['Development Name'])))).size;
+
+  // summary tiles
+  const statsHtml=`
+    <div class="tiles" style="margin-bottom:20px">
+      <div class="tile"><div class="tile-icon">📋</div>
+        <div class="tile-val">${thisWeekCount.toLocaleString()}</div>
+        <div class="tile-lbl">Units This Week</div></div>
+      <div class="tile green"><div class="tile-icon">🏘️</div>
+        <div class="tile-val">${devsActive}</div>
+        <div class="tile-lbl">Developments</div></div>
+      <div class="tile orange"><div class="tile-icon">📊</div>
+        <div class="tile-val">${mem.assigned.length.toLocaleString()}</div>
+        <div class="tile-lbl">Total Assigned</div></div>
+      <div class="tile purple"><div class="tile-icon">🗂️</div>
+        <div class="tile-val">6</div>
+        <div class="tile-lbl">Files Ready</div></div>
+    </div>`;
+
+  // daily buttons
+  const dailyBtns=weekDates.map((wd,di)=>{
+    const units=groups.reduce((s,_,gi)=>s+(schedules[gi][di]?.length||0),0);
+    return`<button class="dl-day-btn" onclick="dlBlob(results.dayBlobs[${di}],'Day${di+1}_${wd.fileDate}.xlsx')">
+      <span class="dl-day-name">${wd.dayName}</span>
+      <span class="dl-day-date">${wd.mmdd}</span>
+      <span class="dl-day-count">${units.toLocaleString()}</span>
+      <span class="dl-day-sub">units · 3 groups</span>
+    </button>`;
+  }).join('');
+
+  // geo table
+  const clr=['gA','gB','gC'];
+  const ddc={};
+  schedules.forEach((gs,gi)=>gs.forEach((day,di)=>day.forEach(r=>{
+    const k=`${r['Development Name']}|${gi}|${di}`;ddc[k]=(ddc[k]||0)+1;
+  })));
+  const devGroupMap={};groups.forEach((g,gi)=>groupDevs[gi].forEach(d=>{devGroupMap[d]=gi;}));
+  const activeDevs=new Set(schedules.flatMap(gs=>gs.flatMap(d=>d.map(r=>r['Development Name']))));
+  const geoRows=[...activeDevs].sort().map(dev=>{
+    const gi=devGroupMap[dev]??0,g=groups[gi],info=devMeta[dev]||{borough:''};
+    const cells=weekDates.map((_,di)=>{
+      const c=ddc[`${dev}|${gi}|${di}`]||0;
+      return c?`<td><strong>${c}</strong></td>`:`<td style="color:#94a3b8">—</td>`;
+    }).join('');
+    const tot=weekDates.reduce((s,_,di)=>s+(ddc[`${dev}|${gi}|${di}`]||0),0);
+    return`<tr><td>${dev}</td><td>${info.borough}</td>
+      <td><span class="gbadge ${clr[gi]||'gA'}">Group ${g.id}</span></td>
+      ${cells}<td><strong>${tot}</strong></td></tr>`;
+  }).join('');
+
+  dc.innerHTML=`
+    ${statsHtml}
+    <div class="card">
+      <div class="card-label">📅 Daily Files</div>
+      <div class="card-sub" style="margin-bottom:12px">Each file contains all 3 groups as separate sheets</div>
+      <div class="dl-tiles">${dailyBtns}</div>
+    </div>
+    <div class="card">
+      <div class="card-label">📋 Master Schedule</div>
+      <div class="card-sub" style="margin-bottom:12px">4-sheet workbook: Weekly Overview · All Developments · Assignment Log · Campaign Progress</div>
+      <button class="dl-master-btn" onclick="dlBlob(results.masterBlob,'Master_Schedule_${tag}.xlsx')">
+        <span class="dl-master-icon">📋</span>
+        <div><div class="dl-master-title">Download Master Schedule</div>
+        <div class="dl-master-sub">Weekly Overview · All Developments · Assignment Log · Campaign Progress</div></div>
+      </button>
+    </div>
+    <div class="card">
+      <div class="card-label">📍 Geographic Assignment</div>
+      <div class="card-sub" style="margin-bottom:10px">How developments were distributed to groups this week</div>
+      <div class="geo-table-wrap">
+        <table class="geo-table"><thead><tr>
+          <th>Development</th><th>Borough</th><th>Group</th>
+          ${weekDates.map(wd=>`<th>${wd.short}</th>`).join('')}
+          <th>Total</th></tr></thead>
+        <tbody>${geoRows}</tbody></table>
+      </div>
+    </div>
+    <div class="card" id="formsCard">
+      <div class="card-label">📝 Google Forms</div>
+      <div class="card-sub" style="margin-bottom:14px">Creates one form per group per day in your team's shared Google Drive folder.</div>
+      ${loadFormsConfig().webAppUrl
+        ? `<button class="btn btn-primary" onclick="createForms()" id="createFormsBtn">
+             📝 Create Google Forms for This Week
+           </button>
+           <div id="formsStatus" style="margin-top:12px"></div>`
+        : `<div class="alert info">⚙️ Set up your Apps Script Web App in <strong>Settings → Google Forms Setup</strong> first, then come back here.</div>
+           <button class="btn btn-ghost btn-sm" onclick="nav('settings');setTimeout(()=>document.getElementById('formsSetupCard').scrollIntoView({behavior:'smooth'}),200)">Go to Settings →</button>`
+      }
+    </div>`;
+  document.getElementById('dlPageSub').textContent=`${weekDates[0].short} – ${weekDates[4].short} · ${thisWeekCount.toLocaleString()} units · 6 files ready`;
+}
+
+/* ═══════════════════════════════════════════════
+   UTILS
+═══════════════════════════════════════════════ */
+function prog(p,m){document.getElementById('progFill').style.width=p+'%';document.getElementById('progLbl').textContent=m;}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+function getDateTag(){
+  const m=wbName.match(/(\d{1,2}[_\-]\d{1,2}[_\-]\d{2,4})/);
+  if(m)return m[1];const d=new Date();return`${d.getMonth()+1}_${d.getDate()}_${String(d.getFullYear()).slice(-2)}`;
+}
+function dlBlob(blob,fn){
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+function setEl(id,v){const e=document.getElementById(id);if(e)e.textContent=v;}
+
+/* ═══════════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════════ */
+window.onload=async()=>{
+  setDefaultDate();
+  setupDrop();
+
+  // Default config baked in — anyone with the link is auto-connected
+  const DEFAULT_FB_CONFIG={
+    apiKey:"AIzaSyBio_MdLjM9HXZ3SdkWDpa4npC8v_Fe9QY",
+    authDomain:"nycha-outreach-services-2026.firebaseapp.com",
+    projectId:"nycha-outreach-services-2026",
+    storageBucket:"nycha-outreach-services-2026.firebasestorage.app",
+    messagingSenderId:"290351999718",
+    appId:"1:290351999718:web:620f219a1fd761ae612927",
+    measurementId:"G-KXYPGM30D6"
+  };
+
+  // Use stored config or auto-save the default so Settings shows it as connected
+  const cfg=getStoredFbConfig()||DEFAULT_FB_CONFIG;
+  if(!getStoredFbConfig())localStorage.setItem(FB_KEY,JSON.stringify(DEFAULT_FB_CONFIG));
+
+  if(cfg){
+    const ok=initFirebase(cfg);
+    if(ok){
+      // Load latest from Firestore before showing dashboard
+      const overlay=document.getElementById('loadOverlay');
+      overlay.classList.remove('hidden');
+      document.getElementById('loadMsg').textContent='Syncing with cloud…';
+      await refreshMemFromCloud();
+      overlay.classList.add('hidden');
+      setSyncStatus('ok');
+    }else{
+      setSyncStatus('error');
+      document.getElementById('loadOverlay').classList.add('hidden');
+    }
+  }else{
+    setSyncStatus('local');
+    document.getElementById('loadOverlay').classList.add('hidden');
+  }
+
+  applyTestMode();
+  refreshFbUI();
+  refreshDashboard();
+};
+
+function setDefaultDate(){
+  const d=new Date(),dow=d.getDay(),off=dow===0?6:dow-1;
+  d.setDate(d.getDate()-off);
+  document.getElementById('weekStart').value=d.toISOString().split('T')[0];
+}
+</script>
+</body>
+</html>
